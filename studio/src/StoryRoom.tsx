@@ -135,7 +135,7 @@ export function StoryRoom({doc,story,player,flags,change,placement,onPlace,start
         value={room.weather?.[key]??initial} min={min} max={max} step={step} change={value=>change(draft=>{(draft.weather??={})[key]=value;})}/>)}</div>
     </TaskDisclosure>
     <TaskDisclosure scope="sideview.scene" name="Parallax and prop motion">
-      <p className="quiet">Parallax 0 follows the room. At 1 the sprite stays fixed on screen.</p>
+      <p className="quiet">Select artwork in the room to set Parallax in the Inspector. These advanced X and Y offsets subtract from its speed. For example, 0.2 subtracts 20 percentage points.</p>
       <ChoiceField label="Scenery sprite" value={entity} options={unused} nameOf={id=>doc.world2d.entities.find(item=>item.name===id)?.displayName} change={setEntity} empty="Choose a sprite"/>
       <button disabled={!entity} onClick={()=>change(draft=>{(draft.scenery??=[]).push({entity});})}>Add scenery motion</button>
       {room.scenery?.map((item,index)=><TaskDisclosure key={item.entity} scope="sideview.scenery" name={item.entity}>

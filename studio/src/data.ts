@@ -74,6 +74,7 @@ export type Clip = { loop: boolean; frames: ClipFrame[] };
 export interface Node2D extends SceneName {
   polygon?:PolygonArt;
   canvas_layer?:string;
+  parallax?:number;
   normal_map?:string;
   motion?: {mode:"top-down"|"platformer";input:"player"|"follow"|"idle";speed:number;target:string;cell:number};
   scene_asset?: string;

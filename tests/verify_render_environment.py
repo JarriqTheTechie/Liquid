@@ -41,6 +41,25 @@ def verify():
         root=Path(tmp)
         white=TextureData(width=1,height=1,rgba=bytes([255]*4))
         (root/"spark.png").write_bytes(b64decode(_png(white).split(",")[1]))
+        # Independent placements of one texture must still batch and cull correctly after a pan.
+        depth=engine.Scene()
+        depth.camera2d.position=engine.Vec2(100,40)
+        factors=(0,.05,.2,.5,1,1.15)
+        points=[]
+        for i,factor in enumerate(factors):
+            x,y=12+i*18,10+i*12
+            points.append((x,y))
+            depth.add(engine.Sprite("spark.png",size=engine.Vec2(4,4),parallax=factor,tint=Color(0,1,0),
+                transform=engine.Transform2D(position=engine.Vec2(x+100*factor,y+40*factor))))
+        tiles=engine.TileLayer(engine.TileSet("spark.png",8,8,[engine.Tile(engine.AtlasRegion(0,0,1,1))]),[[1]],
+            transform=engine.Transform2D(position=engine.Vec2(29,90)))
+        tiles.parallax=.25
+        depth.add(tiles)
+        engine.save_scene(root/"depth.json",engine.SceneFile(scene=depth,assets=AssetDirectory(root)))
+        restored=engine.load_scene(root/"depth.json").scene
+        for driver in ("direct3d12","vulkan"):
+            colors=samples(root,restored,driver,[*points,(8,84)])
+            assert colors==[(0,255,0)]*len(points)+[(255,255,255)],(driver,colors)
         scene=engine.Scene(rendering2d=Rendering2D(environment))
         scene.camera2d.position=engine.Vec2(20,0)
         def sprite(canvas,x,y,color):

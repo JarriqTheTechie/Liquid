@@ -97,6 +97,7 @@ class TileLayer:
         self._origin()
         self.layer, self.visible = layer, visible
         self.canvas_layer = ""
+        self.parallax = 1.
         self.material,self.normal_map=material,normal_map
         self.sampling = sprite_sampling(sampling)
         self._collision_layer, self._collision_mask = collision_layer, collision_mask

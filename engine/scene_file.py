@@ -438,6 +438,8 @@ def _save_world2d(level: SceneFile) -> dict[str, object] | None:
             nodes.append(row)
             continue
         if isinstance(node, (Sprite, TileLayer)):
+            if node.parallax != 1.:
+                row["parallax"] = node.parallax
             if node.canvas_layer:
                 row["canvas_layer"] = node.canvas_layer
             if node.material:
@@ -633,6 +635,11 @@ def _load_world2d(level: SceneFile, section: Mapping[str, object], version: int)
                 if not isinstance(actor, (Sprite, CutoutRig)):
                     raise ValueError("An animation controller requires a sprite or a rig")
                 AnimationController2D.load(level.assets, _string(row["animation_controller"]), actor)
+            if "parallax" in row:
+                node = scene.get(slots[slot])
+                if not isinstance(node, (TileLayer, Sprite)):
+                    raise ValueError("Parallax requires a sprite or tile layer")
+                node.parallax = _number(row, "parallax")
             if "canvas_layer" in row:
                 node = scene.get(slots[slot])
                 if not isinstance(node, (TileLayer, Sprite)) or scene.rendering2d is None:

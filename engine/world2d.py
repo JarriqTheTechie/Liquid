@@ -268,6 +268,7 @@ class Sprite:
     polygon: "PolygonArt | None" = field(default=None, kw_only=True)
     _mesh_pose: tuple[tuple[float,float], ...] | None = field(init=False, default=None, repr=False)
     canvas_layer: str = field(default="", kw_only=True)
+    parallax: float = field(default=1., kw_only=True)
     normal_map: str | None = field(default=None,kw_only=True)
     transform: Transform2D = field(default_factory=Transform2D, kw_only=True)
     region: AtlasRegion | None = field(default=None, kw_only=True)
@@ -410,6 +411,8 @@ class Sprite:
             raise ValueError("Sprite opacity and tint must be between 0 and 1")
         if type(self.layer) is not int:
             raise ValueError("Sprite layer must be an integer")
+        if type(self.parallax) not in (int, float) or not isfinite(self.parallax):
+            raise ValueError("Sprite parallax must be a finite number")
 
 
 @dataclass(frozen=True, slots=True)

@@ -205,6 +205,8 @@ class _SpriteRenderer:
             if isinstance(sprite, TileLayer):
                 if sprite.visible:
                     origin = sprite._origin()
+                    if sprite.parallax != 1.:
+                        origin = origin + camera.position * (1. - sprite.parallax)
                     if vector:
                         ts = sprite.tileset
                         zoom_band=band(screen_scale*max(max(ts.tile_width/t.region.width,ts.tile_height/t.region.height) for t in ts.tiles))
@@ -254,6 +256,10 @@ class _SpriteRenderer:
                                        p*tx+r*ty+ox, q*tx+s*ty+oy)
             tx += sprite.render_offset.x
             ty += sprite.render_offset.y
+            # Offset before culling, independently for each camera. Physics stays in world space.
+            if sprite.parallax != 1.:
+                tx += x * (1. - sprite.parallax)
+                ty += y * (1. - sprite.parallax)
             a, b, c1, d = a*width, b*width, c1*height, d*height
             if vector:
                 zoom_band=band(screen_scale*max(hypot(a,b)/source_width,hypot(c1,d)/source_height))

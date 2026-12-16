@@ -16,7 +16,7 @@ type Props = {
   storyRoom?: StoryRoom;
   selection: ViewportSelection | null;
   project: Project;
-  edit: (change: (draft: Level) => void) => void;
+  edit: (change: (draft: Level) => void, changeRoom?: (room: StoryRoom) => void) => void;
   editStory: (change: (draft: StoryRoom) => void) => void;
   openArtwork?: (index: number) => void;
   openAnimation?: (index: number) => void;
@@ -160,7 +160,60 @@ function Appearance({doc,project,edit,index}:Pick<Props,"doc"|"project"|"edit"> 
   </TaskDisclosure>;
 }
 
-function EntityProperties({doc,project,edit,openArtwork,openAnimation,index,aspectLocked,setAspectLocked}: Props & {index:number}) {
+// Keep scenery above the room backdrop (-20) and behind playable structures.
+const depths = [
+  {label:"Sky", percent:0, layer:-19},
+  {label:"Moon and clouds", percent:5, layer:-18},
+  {label:"Distant buildings", percent:20, layer:-16},
+  {label:"Nearby buildings", percent:50, layer:-12},
+  {label:"Gameplay", percent:100, layer:2},
+  {label:"Foreground", percent:115, layer:10},
+];
+
+function Parallax({doc,storyRoom,edit,index}:Pick<Props,"doc"|"storyRoom"|"edit"> & {index:number}) {
+  const node=doc.world2d.entities[index];
+  const canvas=doc.world2d.rendering?.layers?.find(layer=>layer.name===node.canvas_layer);
+  const motion=storyRoom?.scenery?.find(item=>item.entity===node.name);
+  const legacy=motion?.parallaxX!==undefined || motion?.parallaxY!==undefined;
+  function speed(axis:"x"|"y") {
+    const scroll=canvas?.space==="screen"?0:canvas?.scroll?.[axis]??1;
+    const offset=motion?.[axis==="x"?"parallaxX":"parallaxY"]??0;
+    return Number(((scroll*(node.parallax??1)-offset)*100).toFixed(4));
+  }
+  const x=speed("x"), y=speed("y");
+  const preset=x===y?depths.find(d=>d.percent===x):undefined;
+  function apply(percent:number,order?:number) {
+    edit(draft=>{
+      const target=draft.world2d.entities[index];
+      delete target.canvas_layer;
+      if(percent===100)delete target.parallax;
+      else target.parallax=percent/100;
+      if(order!==undefined) target.layer=order;
+    },legacy?room=>{
+      const prop=room.scenery?.find(item=>item.entity===node.name);
+      if(prop){delete prop.parallaxX;delete prop.parallaxY;}
+    }:undefined);
+  }
+  return <div className="scene-parallax" role="group" aria-label="Parallax">
+    <label>Parallax
+      <select aria-label="Parallax preset" value={preset?.percent??""} onChange={event=>{
+        const depth=depths.find(d=>String(d.percent)===event.target.value);
+        if(depth)apply(depth.percent,depth.layer);
+      }}>
+        {!preset&&<option value="" disabled>Custom</option>}
+        {depths.map(d=><option key={d.percent} value={d.percent}>{d.label} · {d.percent}%</option>)}
+      </select>
+    </label>
+    <div><span>Speed (%)</span>
+      <NumberCell label="Parallax speed (%)" value={x} step={1} min={0} set={n=>apply(n)}/>
+    </div>
+    <small>{canvas ? `Editing moves this object off “${canvas.name}”. ` : ""}
+      {x!==y ? `X ${x}%, Y ${y}%. Editing sets both axes.` :
+        "Presets set draw order. Edit speed for finer control."}</small>
+  </div>;
+}
+
+function EntityProperties({doc,project,storyRoom,edit,openArtwork,openAnimation,index,aspectLocked,setAspectLocked}: Props & {index:number}) {
   const node = doc.world2d.entities[index];
   const pose = doc.world2d.transforms[node.transform];
   const source = node.texture ?? node.rig ?? node.tileset?.texture;
@@ -207,7 +260,10 @@ function EntityProperties({doc,project,edit,openArtwork,openAnimation,index,aspe
         const entity=draft.world2d.entities[index]; if(entity) entity.layer=next;
       })}/>
     </TaskDisclosure>
-    {(node.kind==="sprite" || node.kind==="tile_layer") && <Appearance doc={doc} project={project} edit={edit} index={index}/>}
+    {(node.kind==="sprite" || node.kind==="tile_layer") && <>
+      <Parallax doc={doc} storyRoom={storyRoom} edit={edit} index={index}/>
+      <Appearance doc={doc} project={project} edit={edit} index={index}/>
+    </>}
     {source && <Row label={artworkLabel}>
       <button type="button" className="scene-property-source" title={source} onClick={openSource}
         aria-label={node.kind==="rig"?"Open rig":"Open artwork"} disabled={node.kind==="rig"?!openAnimation:!openArtwork}>
