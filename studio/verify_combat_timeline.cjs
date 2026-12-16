@@ -1,26 +1,27 @@
+const {PNG, cropPng} = require('./verification/images.cjs');
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { _electron } = require("playwright-core");
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
 const { tab, workflow, dragBy } = require("./verify_navigation.cjs");
 
 const dev = process.argv[2] === "--dev";
-const executablePath = dev ? require("electron") : process.argv[2] ? path.resolve(process.argv[2]) :
-  path.join(__dirname, "../dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe");
+const executablePath = dev ? developmentExecutable() : process.argv[2] ? path.resolve(process.argv[2]) :
+  path.join(__dirname, "../dist/Liquid-Windows-x64/Liquid.exe");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const field = (page, name) => page.getByLabel(name, { exact: true });
 const read = file => JSON.parse(fs.readFileSync(file, "utf8"));
 
 async function main() {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "studio-drawn-move-"));
-  const { ELECTRON_RUN_AS_NODE, ...env } = process.env;
-  const app = await _electron.launch({ executablePath, env,
-    args: [...(dev ? [__dirname] : []), "--user-data-dir=" + path.join(work, "profile")], timeout: 45000 });
+  const env = {...process.env};
+  const app = await launchDesktop({ executablePath, env,
+    args: ["--user-data-dir=" + path.join(work, "profile")], timeout: 45000 });
   let passed = false;
   try {
-    await app.evaluate(({ dialog }, parent) => {
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [parent] });
+    await app.configure(async ({files, window}, parent) => {
+      files.open = async () => ({ canceled: false, filePaths: [parent] });
     }, work);
     const page = await app.firstWindow();
     page.setDefaultTimeout(15000);
@@ -38,16 +39,12 @@ async function main() {
     const palm = () => read(path.join(root,"story.json")).combat.fighters.tess.moves.palm;
     const source = player();
     const oldFrames = source.clips.palm.frames;
-    const frames = await app.evaluate(({ nativeImage }, { work, art, oldFrames }) => {
-      const fs = process.mainModule.require("node:fs");
-      const path = process.mainModule.require("node:path");
-      const sheet = nativeImage.createFromPath(art);
-      return oldFrames.map(({region}, index) => {
-        const name = path.join(work, `test-frame-${index+1}.png`);
-        fs.writeFileSync(name, sheet.crop(region).toPNG());
-        return name;
-      });
-    }, {work, art:path.join(root,source.texture), oldFrames});
+    const sheet = PNG.sync.read(fs.readFileSync(path.join(root,source.texture)));
+    const frames = oldFrames.map(({region},index)=>{
+      const name=path.join(work,'test-frame-'+(index+1)+'.png');
+      fs.writeFileSync(name,PNG.sync.write(cropPng(sheet,region)));
+      return name;
+    });
     await workflow(page,"Gameplay");
     await tab(page,"Combat","Gameplay purposes").click();
     await field(page,"Fighter").selectOption("tess");
@@ -80,8 +77,8 @@ async function main() {
     const disclose = page.getByLabel("Import drawn frames", { exact: true });
     await disclose.click();
     async function reimport(files) {
-      await app.evaluate(({dialog}, choices) => {
-        dialog.showOpenDialog = async () => ({canceled:false,filePaths:choices});
+      await app.configure(async ({files, window}, choices) => {
+        files.open = async () => ({canceled:false,filePaths:choices});
       },files);
       await button(page,"Import PNG frames").click();
       await page.getByTitle("Save changes (Ctrl+S)",{exact:true}).waitFor();

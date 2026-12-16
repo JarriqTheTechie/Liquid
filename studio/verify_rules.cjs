@@ -6,16 +6,17 @@ const os = require('node:os');
 const path = require('node:path');
 const { parseArgs } = require('node:util');
 const { setTimeout: delay } = require('node:timers/promises');
-const { _electron } = require('playwright-core');
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
+const {buildFixture} = require('./verification/codex_fixture.cjs');
 
 const { values } = parseArgs({
-  options: { dev: { type: 'boolean' }, real: { type: 'boolean' }, exe: { type: 'string' } },
+  options: { dev: { type: 'boolean' }, fixture:{type:'boolean'}, real: { type: 'boolean' }, exe: { type: 'string' } },
 });
 const executablePath = path.resolve(
   values.exe ||
     (values.dev
-      ? path.join(__dirname, 'node_modules/electron/dist/electron.exe')
-      : path.join(__dirname, '../dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe')),
+      ? developmentExecutable()
+      : path.join(__dirname, '../dist/Liquid-Windows-x64/Liquid.exe')),
 );
 const invoke = (page, command, payload = {}) =>
   page.evaluate(([name, body]) => window.studio.invoke(name, body), [command, payload]);
@@ -35,18 +36,20 @@ async function untilDebug(page, predicate) {
 async function verify() {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-native-rules-'));
   const env = { ...process.env };
-  delete env.ELECTRON_RUN_AS_NODE;
-  if (!values.real) env.STUDIO_CODEX = path.join(work, 'offline.exe');
+  const settings=path.join(work,'provider.json');
+  const configure=response=>fs.writeFileSync(settings,JSON.stringify({effort:'low',response}));
+  if (values.fixture) {
+    configure(null);
+    env.STUDIO_CODEX=buildFixture();
+    env.STUDIO_CODEX_FIXTURE=settings;
+  } else if (!values.real) env.STUDIO_CODEX = path.join(work, 'offline.exe');
   const args = ['--user-data-dir=' + path.join(work, 'profile')];
-  if (values.dev) args.push(__dirname);
-  const app = await _electron.launch({ executablePath, args, env, timeout: 45000 });
+  const app = await launchDesktop({ executablePath, args, env, timeout: 45000 });
   let processLog = '';
-  app.process().stderr?.on('data', (b) => {
-    processLog = (processLog + b).slice(-3000);
-  });
+  app.page.on('console', message => { processLog = (processLog + message.text()).slice(-3000); });
   try {
-    await app.evaluate(({ dialog }, folder) => {
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
+    await app.configure(async ({files, window}, folder) => {
+      files.open = async () => ({ canceled: false, filePaths: [folder] });
     }, work);
     const page = await app.firstWindow();
     await tab(page,'New').click();
@@ -118,11 +121,22 @@ async function verify() {
     console.log(
       'Native game reached the startup breakpoint, stepped, emitted the expected action and resumed. Both gate scenarios passed.',
     );
-    if (values.real) {
+    if (values.real || values.fixture) {
       const file = path.join(work, 'Native Rules', 'rules.json');
       const before = fs.readFileSync(file, 'utf8');
       const prompt =
         'Add a mechanic to set a new project-wide bool variable named bonus-found to true the first time dispatch/parcel-1 is collected in a run. Also add two scenarios that assert its bool value after collecting parcel-1 and parcel-2 separately. Preserve all existing content.';
+      if(values.fixture){
+        const variable={id:'bonus-found',name:'Bonus found',type:'bool',scope:'project',default:false};
+        const added={id:'bonus-found-rule',name:'Mark the first parcel',when:{event:'pickup.collected',source:bindings.pickups[0]},then:[{type:'variable.set',target:variable.id,value:true}]};
+        const checks=bindings.pickups.slice(0,2).map((source,i)=>({id:'bonus-parcel-'+i,name:'Check bonus parcel '+i,room:'dispatch',
+          when:[{event:'pickup.collected',source}],then:[{op:'eq',left:{kind:'variable',key:variable.id},right:{kind:'literal',value:i===0}}]}));
+        configure({summary:'Mark the bonus parcel and check its variable.',artRequests:[],scenery:[],changes:[
+          {path:'/rules/variables',value:JSON.stringify([...(rules.variables??[]),variable]),description:'Declare the bonus flag'},
+          {path:'/rules/rules',value:JSON.stringify([...rules.rules,added]),description:'Mark the collected parcel'},
+          {path:'/scenarios',value:JSON.stringify([...scenarios,...checks]),description:'Verify both pickups'},
+        ]});
+      }
       const proposal = await invoke(page, 'generateProposal', {
         kind: 'rules',
         level: 'dispatch',
@@ -140,6 +154,7 @@ async function verify() {
       assert(!applied.stale && fs.readFileSync(file, 'utf8') !== before);
       await invoke(page, 'undoProposal', { id: applied.undoId, level: 'dispatch' });
       assert.equal(fs.readFileSync(file, 'utf8'), before);
+      if(values.fixture)configure({text:'The game.ready event ran the welcome rule and its message.show action displayed the dispatch message.'});
       const explanation = await invoke(page, 'explainRuleTrace', {
         trace: record,
         ruleId: 'ready',
@@ -147,7 +162,7 @@ async function verify() {
       });
       assert(typeof explanation.text === 'string' && explanation.text.trim().length > 30);
       console.log(
-        'Signed-in Codex generated rules and passing scenarios, previewed without writing, applied, undid and explained a native trace.',
+        'The native provider bridge generated rules and passing scenarios, previewed without writing, applied, undid and explained a native trace.',
       );
     }
   } catch (error) {

@@ -2,11 +2,22 @@
 const tab = (page, name, group) => (group ? page.getByRole("tablist", {name:group, exact:true}) : page)
   .getByRole("tab", {name, exact:true});
 
+async function showSidebar(page) {
+  const toggle=page.getByRole("button",{name:"Project sidebar",exact:true});
+  await toggle.waitFor();
+  if (await toggle.getAttribute("aria-expanded")==="false") await toggle.click();
+}
 async function workflow(page, name) {
   const nav = page.getByRole("navigation", {name:"Studio workspaces"});
+  await showSidebar(page);
   await nav.getByRole("button", {name:["Build","Scene"].includes(name) ? "Room" : name, exact:true}).click();
   if (name === "Build") await page.getByRole("group", {name:"Room editing",exact:true})
     .getByRole("button", {name:"Rooms",exact:true}).click();
+}
+async function sidebarTab(page,name) {
+  const tabs=page.getByRole("tablist", {name:"Project contents",exact:true});
+  await showSidebar(page);
+  await tabs.getByRole("tab", {name,exact:true}).click();
 }
 async function projectAction(page, name) {
   await page.getByRole("button", {name:"Project",exact:true}).click();
@@ -28,4 +39,4 @@ async function dragBy(page,handle,dx,dy) {
   await page.mouse.move(x,y);await page.mouse.down();
   await page.mouse.move(x+dx,y+dy,{steps:4});await page.mouse.up();
 }
-module.exports = {tab, workflow, projectAction, settings, animationAsset, dragBy};
+module.exports = {tab, workflow, projectAction, settings, animationAsset, dragBy, sidebarTab};

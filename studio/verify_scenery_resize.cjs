@@ -2,26 +2,24 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { _electron } = require("playwright-core");
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
 const { tab } = require("./verify_navigation.cjs");
 
 async function verify() {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "studio-scenery-resize-"));
   const dev = process.argv[2] === "--dev";
-  const exe = dev ? require("electron") : path.resolve(process.argv[2] ||
-    path.join(__dirname, "../dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe"));
+  const exe = dev ? developmentExecutable() : path.resolve(process.argv[2] ||
+    path.join(__dirname, "../dist/Liquid-Windows-x64/Liquid.exe"));
   const env = { ...process.env };
-  delete env.ELECTRON_RUN_AS_NODE;
-  const app = await _electron.launch({
-    executablePath: exe, env, args: [...(dev ? [__dirname] : []), "--user-data-dir=" + path.join(work, "profile")],
+
+  const app = await launchDesktop({
+    executablePath: exe, env, args: ["--user-data-dir=" + path.join(work, "profile")],
   });
   let passed = false;
   try {
-    await app.evaluate(({ dialog, BrowserWindow }, parent) => {
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [parent] });
-      const window = BrowserWindow.getAllWindows()[0];
-      if (window.isMaximized()) window.unmaximize();
-      window.setSize(1440, 930);
+    await app.configure(async ({files, window}, parent) => {
+      files.open = async () => ({ canceled: false, filePaths: [parent] });
+      await window.resize(1440, 930);
     }, work);
     const page = await app.firstWindow();
     page.setDefaultTimeout(30000);

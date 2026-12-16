@@ -1,5 +1,5 @@
 const assert=require('node:assert/strict'),fs=require('node:fs'),os=require('node:os'),path=require('node:path');
-const {_electron}=require('playwright-core');
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
 
 async function verify(){
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'studio-weighted-art-')),root=path.join(temp,'Depot');
@@ -17,11 +17,11 @@ async function verify(){
     const transform=level.world2d.transforms.push({position:{x:100,y:90}})-1;
     level.world2d.entities.push({kind:'rig',name:'Painted cloth',rig:rigFile,transform,initial_clip:'wave'});
     write('levels/dispatch.json',level);
-    const dev=process.argv[2]==='--dev',env={...process.env,STUDIO_CODEX:path.join(temp,'offline.exe')};delete env.ELECTRON_RUN_AS_NODE;
-    app=await _electron.launch({executablePath:dev?require('electron'):path.resolve(process.argv[2]||'dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe'),
-      args:[...(dev?[__dirname]:[]),'--user-data-dir='+path.join(temp,'profile')],env});
-    await app.evaluate(({dialog,BrowserWindow},dir)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[dir]});
-      const win=BrowserWindow.getAllWindows()[0];win.unmaximize();win.setContentSize(1520,1060);},root);
+    const dev=process.argv[2]==='--dev',env={...process.env,STUDIO_CODEX:path.join(temp,'offline.exe')};
+    app=await launchDesktop({executablePath:dev?developmentExecutable():path.resolve(process.argv[2]||'dist/Liquid-Windows-x64/Liquid.exe'),
+      args:['--user-data-dir='+path.join(temp,'profile')],env});
+    await app.configure(async ({files, window},dir)=>{files.open=async()=>({canceled:false,filePaths:[dir]});
+      await window.resizeContent(1520,1060);},root);
     const page=await app.firstWindow();page.setDefaultTimeout(12000);
     const button=(name,root=page)=>root.getByRole('button',{name,exact:true}),tree=page.getByRole('navigation',{name:'Room tree',exact:true});
     const save=async()=>{await button('Save project').click();await page.getByTitle('Save project (Ctrl+S)',{exact:true}).waitFor();};

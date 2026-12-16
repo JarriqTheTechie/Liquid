@@ -4,12 +4,12 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { parseArgs } = require("node:util");
-const { _electron } = require("playwright-core");
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
 const { tab, workflow } = require("./verify_navigation.cjs");
 
 const { values } = parseArgs({ options: { exe: { type: "string" }, dev: { type: "boolean" } } });
-const executablePath = values.dev ? require("electron") : path.resolve(values.exe ??
-  path.join(__dirname, "../dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe"));
+const executablePath = values.dev ? developmentExecutable() : path.resolve(values.exe ??
+  path.join(__dirname, "../dist/Liquid-Windows-x64/Liquid.exe"));
 const sandbox = path.join(__dirname, ".pack");
 const button = (scope, name) => scope.getByRole("button", { name, exact: true });
 const field = (scope, name) => scope.getByLabel(name, { exact: true });
@@ -81,17 +81,16 @@ async function run() {
   fs.mkdirSync(sandbox, { recursive: true });
   const work = fs.mkdtempSync(path.join(sandbox, "verify-stages-"));
   const env = { ...process.env, STUDIO_CODEX: path.join(work, "offline.exe") };
-  delete env.ELECTRON_RUN_AS_NODE;
+
   const args = ["--user-data-dir=" + path.join(work, "profile")];
-  if (values.dev) args.push(__dirname);
   const name = "Stage placement proof";
   const project = path.join(work, name);
   let app, passed = false;
   try {
-    app = await _electron.launch({ executablePath, env, args, timeout: 45000 });
-    await app.evaluate(({ BrowserWindow, dialog }, directory) => {
-      BrowserWindow.getAllWindows()[0].setSize(1440, 900);
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] });
+    app = await launchDesktop({ executablePath, env, args, timeout: 45000 });
+    await app.configure(async ({files, window}, directory) => {
+      await window.resize(1440, 900);
+      files.open = async () => ({ canceled: false, filePaths: [directory] });
     }, work);
     const page = await app.firstWindow();
     const errors = [];
@@ -117,11 +116,12 @@ async function run() {
     assert.equal(byKind.get("puzzle-device").powerInput, byKind.get("puzzle-switch").id);
     assert.equal(byKind.get("restock").target, byKind.get("shop").id);
 
-    await app.evaluate(({ dialog }, directory) => {
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] });
+    await app.configure(async ({files, window}, directory) => {
+      files.open = async () => ({ canceled: false, filePaths: [directory] });
     }, project);
     await button(page, "Project browser").click();
     await button(page, "Open project").click();
+    await workflow(page,"Room");
     await field(page, "Room canvas").waitFor();
     const tree = page.getByRole("navigation", { name: "Room tree", exact: true });
     if (!await tree.isVisible()) await button(page, "Show room tree").click();

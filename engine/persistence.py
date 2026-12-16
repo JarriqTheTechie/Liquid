@@ -10,6 +10,13 @@ from ._storage import JSONValue as JSONValue, boolean, items, mapping, number, r
 from .input import ActionMap, AxisBinding, Button, GamepadButton, Key, MouseButton, StickSource, _buttons
 
 
+def game_save_directory(base: Path, identity: str) -> Path:
+    """Use the existing checkpoint directory across the Liquid rename."""
+    current = base / "Liquid Games" / "saves" / identity
+    legacy = base / "Liquidation Games" / "saves" / identity
+    return legacy if legacy.is_dir() and not current.exists() else current
+
+
 def _button_name(button: Button) -> str:
     return f"{type(button).__name__}.{button.name}"
 

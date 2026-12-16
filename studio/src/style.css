@@ -168,22 +168,24 @@ figure {
   white-space: nowrap;
   gap: 9px;
 }
-.brand b {
-  font-weight: 400;
-  color: var(--muted);
-}
 .brandmark {
   width: 30px;
   height: 30px;
-  border-radius: var(--studio-radius);
-  background: var(--ink);
-  display: grid;
-  place-items: center;
-  color: var(--deep);
+  object-fit: contain;
+  display: block;
+  flex: none;
 }
-.brandmark svg {
-  width: 30px;
-  height: 30px;
+.liquid-wordmark {
+  display: block;
+  height: 36px;
+  aspect-ratio: 490 / 234;
+}
+.liquid-wordmark img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.liquid-wordmark .on-dark, [data-theme="dark"] .liquid-wordmark .on-light { display: none; }
+[data-theme="dark"] .liquid-wordmark .on-dark { display: block; }
+@media (prefers-color-scheme: dark) {
+  html:not([data-theme]) .liquid-wordmark .on-dark { display: block; }
+  html:not([data-theme]) .liquid-wordmark .on-light { display: none; }
 }
 .bar-divider {
   width: 1px;

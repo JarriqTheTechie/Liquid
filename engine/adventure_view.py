@@ -28,6 +28,7 @@ from .ui import _default_font
 from .world2d import Sprite, Transform2D, Vec2, art_profile
 from .rendering2d import Rendering2D
 from .property_animation2d import PropertyAnimation2D
+from .persistence import game_save_directory
 
 
 _PIXEL = TextureData(width=1, height=1, rgba=b"\xff" * 4)
@@ -142,6 +143,7 @@ class AdventureView:
         else:
             raise ValueError(f"Unknown Adventure district or placement {key}")
         self.game.state.update(x=x, y=y, interior="")
+        self.game.starting_camera = None
         self.update_view()
 
     def _actions(self) -> list[Row]:
@@ -223,6 +225,8 @@ class AdventureView:
     def _camera(self) -> tuple[float, float]:
         camera = self.scene.camera2d
         ww, wh = self.scene.viewport.window_size
+        if opening := self.game.opening_view():
+            return opening.apply(camera, (ww, wh))
         height = self.profile.get("cameraHeight", 360)
         if type(height) not in (int, float) or not isfinite(height) or height <= 0:
             height = 360
@@ -368,7 +372,7 @@ def launch(root: Path, *, view: type[AdventureView] = AdventureView) -> None:
     isolated = args.smoke or bool(args.level)
     scratch = TemporaryDirectory() if isolated and not location and args.save_dir is None else nullcontext(None)
     with scratch as temporary:
-        storage = args.save_dir or Path(temporary or location or base / "Liquidation Games" / "saves" / identity)
+        storage = args.save_dir or Path(temporary or location or game_save_directory(base, identity))
         app = view(campaign, assets, config, storage, resume=not (isolated or args.new_game))
         if args.level:
             app.place(args.level)

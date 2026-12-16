@@ -1,7 +1,8 @@
 // Exercise editing, navigation and both project galleries on an isolated copy.
 const assert=require('node:assert/strict');
 const fs=require('node:fs'), path=require('node:path'), os=require('node:os');
-const {_electron}=require('playwright-core');
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
+const {workflow: navigate,sidebarTab} = require('./verify_navigation.cjs');
 
 async function verify(){
   const work=fs.mkdtempSync(path.join(os.tmpdir(),'nassau-studio-'));
@@ -27,21 +28,21 @@ async function verify(){
     fs.writeFileSync(path.join(project,'campaign.json'),JSON.stringify(campaign));
     const file=path.join(project,'rigs/banker.json'),rig=JSON.parse(fs.readFileSync(file));retarget(rig);fs.writeFileSync(file,JSON.stringify(rig));
   }
-  const original=data(), exe=process.argv[2]||path.join(__dirname,'node_modules/electron/dist/electron.exe');
+  const original=data(), exe=process.argv[2]||developmentExecutable();
   let boardSource=project;
   if(!viewportOnly){
     const referenceDir=path.join(project,'.studio/asset-generation/references');
     const firstBoard=fs.readdirSync(referenceDir).sort()[0];
     boardSource=path.join(work,firstBoard);fs.copyFileSync(path.join(referenceDir,firstBoard),boardSource);
   }
-  const args=[...(!process.argv[2]?[__dirname]:[]),'--user-data-dir='+path.join(work,'profile')];
-  const env={...process.env, STUDIO_CODEX:path.join(work,'offline.exe')};delete env.ELECTRON_RUN_AS_NODE;
+  const args=['--user-data-dir='+path.join(work,'profile')];
+  const env={...process.env, STUDIO_CODEX:path.join(work,'offline.exe')};
   let app;
   try {
-    app=await _electron.launch({executablePath:exe,args,env});
-    await app.evaluate(({dialog},{project,copy,windows,boardSource})=>{
-      dialog.showOpenDialog=async(win,opts)=>({canceled:false,filePaths:[opts.title.includes('art direction')?boardSource:project]});
-      dialog.showSaveDialog=async(win,opts)=>({canceled:false,filePath:opts.title.includes('editable')?copy:windows});
+    app=await launchDesktop({executablePath:exe,args,env});
+    await app.configure(async ({files, window},{project,copy,windows,boardSource})=>{
+      files.open=async(win,opts)=>({canceled:false,filePaths:[opts.title==='Choose reference images'?boardSource:project]});
+      files.save=async(win,opts)=>({canceled:false,filePath:opts.title.includes('editable')?copy:windows});
     },{project,copy,windows,boardSource});
     const page=await app.firstWindow(), errors=[];
     page.setDefaultTimeout(30000);
@@ -51,10 +52,7 @@ async function verify(){
     const collection=name=>page.locator('#adventure-browse nav:visible,.adv-task-collections:visible').getByRole('button',{name:new RegExp('^'+name)});
     const tab=name=>page.getByRole('tab',{name,exact:true});
     async function workflow(name){
-      if(name==='Screens'){
-        await workflow('Build');await button('Screens').click();return;
-      }
-      await page.getByRole('navigation',{name:'Studio workspaces'}).getByRole('button',{name:({Build:'World'})[name]??name,exact:true}).click();
+      await navigate(page,({Build:'World',Screens:'Interface'})[name]??name);
     }
     async function projectAction(name){
       await button('Project').click();
@@ -64,9 +62,7 @@ async function verify(){
       await page.keyboard.press('Control+k');await field('Find a command').fill(query);await field('Find a command').press('Enter');
     }
     async function resize(width,height){
-      const host=await app.browserWindow(page);
-      await host.evaluate((window,{width,height})=>{if(window.isMaximized())window.unmaximize();window.setSize(width,height);},{width,height});
-      await page.waitForFunction(([w,h])=>Math.abs(outerWidth-w)<=16&&Math.abs(outerHeight-h)<=16,[width,height]);
+      await app.window.resizeContent(width,height);
       await page.waitForFunction(()=>{
         const canvas=document.querySelector('canvas[data-studio-viewport="2d"]');
         if(!canvas||!canvas.getClientRects().length)return true;
@@ -88,11 +84,13 @@ async function verify(){
     assert.equal(await map.evaluate(node=>node.matches('canvas[data-studio-viewport="2d"]')),true);
     const tree=page.getByRole('navigation',{name:'World tree'});
     const projectFiles=page.getByRole('region',{name:'Files & Sprites'});
-    assert(await tree.isVisible() && await projectFiles.isVisible() && await field('World inspector').isVisible());
+    assert(await tree.isVisible() && await field('World inspector').isVisible());
+    await sidebarTab(page,'Files');await projectFiles.waitFor();
+    await sidebarTab(page,'Hierarchy');await tree.waitFor();
     const mapBounds=await map.boundingBox(),treeBounds=await tree.boundingBox(),inspectorBounds=await field('World inspector').boundingBox();
     assert(treeBounds.x+treeBounds.width<=mapBounds.x+1 && mapBounds.x+mapBounds.width<=inspectorBounds.x+1);
     assert.deepEqual(await page.getByRole('navigation',{name:'Studio workspaces'}).getByRole('button').allTextContents(),
-      ['World','Art','Animation','Gameplay','Playtest']);
+      ['World','Art','Animation','Gameplay','Playtest','Dialogue','Encounters','Interface','Audio','HUD (Game Interface)','Lighting & Particles','Effects & Shaders','Multi-Game Links']);
     const cityCenter=[['x','width'],['y','height']].map(([axis,size])=>
       (Math.min(...original.districts.map(d=>d[axis]))+Math.max(...original.districts.map(d=>d[axis]+d[size])))/2);
     async function camera(){
@@ -150,7 +148,8 @@ async function verify(){
     await workflow('Gameplay');
     const task=page.getByRole('region',{name:'Gameplay task',exact:true});
     await task.waitFor();
-    assert(await map.isVisible() && await tree.isVisible() && await projectFiles.isVisible());
+    await button('Split view').click();
+    assert(await map.isVisible() && await tree.isVisible());
     await button('Frame selection').click();assert.notDeepEqual(await camera(),zoomed);
     await button('Frame scene').click();await button('Zoom in').click();
     await button('Collapse task panel').click();
@@ -314,7 +313,7 @@ async function verify(){
     await field('X').waitFor();assert.equal(await field('Screen preview state').inputValue(),encounter);
     await tab('Bindings').click();
     await button('Draft screen').click();
-    await page.getByRole('dialog',{name:'AI campaign draft'}).getByLabel('Generation settings',{exact:true}).click();
+    await page.getByRole('dialog',{name:'Ask Studio'}).getByLabel('Generation settings',{exact:true}).click();
     await field('Draft effort').waitFor();
     assert(await field('Draft effort').isDisabled());await button('Close AI draft').click();
     await workflow('Animation');await page.getByRole('group',{name:'Animation clips'}).waitFor();
@@ -332,7 +331,7 @@ async function verify(){
     await button('Add input').click();await button('Save project').click();await savedStatus();
     assert(Object.hasOwn(JSON.parse(fs.readFileSync(path.join(project,'controllers/banker.json'))).inputs,'studio_test'));
     await workflow('Art');await tab('Create & Revise').click();
-    await page.locator('.art-workflows summary[aria-label="Generation settings"]').click();
+    await page.getByRole('complementary',{name:'Art controls'}).getByLabel('Generation settings',{exact:true}).click();
     assert.equal(await field('Reasoning effort').inputValue(),'ultra');
     await page.getByText('HIGH-RESOLUTION, HIGH-FIDELITY ASSETS ONLY.',{exact:true}).waitFor();
     await tab('Styles & References').click();
@@ -353,7 +352,7 @@ async function verify(){
       assert(fs.readFileSync(path.join(copy,refs,name)).equals(fs.readFileSync(path.join(project,refs,name))));
     if(!fixture){
       await workflow('Playtest');await tab('Issues').click();await button('Run checks').click();
-      await page.getByText(/All \d+ checks passed/).waitFor();
+      await page.getByText(/All \d+ checks passed/).waitFor({timeout:180000});
       await tab('Live Trace').click();await button('Start inspected playtest').click();
       await page.locator('.adv-trace-row').first().waitFor({timeout:60000});await button('Stop').click();
       await projectAction('Check & Export');
@@ -366,9 +365,10 @@ async function verify(){
     await workflow('Build');
     assert(await map.isVisible());
     assert(!await field('Filter world records').isVisible());
-    await button('Tree & Files').click();
+    await sidebarTab(page,'Hierarchy');
     await collection('Routes').click();
-    await page.getByRole('group',{name:'Editor docks'}).getByRole('button',{name:'Inspector'}).click();await field('Route speed').waitFor();
+    if(!await field('Route speed').isVisible())await button('Toggle inspector').click();
+    await field('Route speed').waitFor();
     await page.keyboard.press('Escape');assert(!await field('Route speed').isVisible());
     await find('Release duration');await field('Release duration (seconds)').waitFor();
     assert.equal(await field('Release duration (seconds)').inputValue(),'181');
@@ -378,17 +378,17 @@ async function verify(){
     assert(await field('Adventure world map').isVisible());
     await find('Crop sprite');
     if(await button('Import PNG').isVisible()){
-      await app.evaluate(({dialog},file)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[file]});},boardSource);
+      await app.configure(async ({files, window},file)=>{files.open=async()=>({canceled:false,filePaths:[file]});},boardSource);
       await button('Import PNG').click();
     }
     await page.getByText('Crop rectangle',{exact:true}).waitFor();
     assert.equal(await tab('Adjust').getAttribute('aria-selected'),'true');
-    await app.evaluate(({dialog},project)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[project]});},project);
+    await app.configure(async ({files, window},project)=>{files.open=async()=>({canceled:false,filePaths:[project]});},project);
     await workflow('Gameplay');await tab('Settings').click();await button('Inspect game settings').click();
     assert.equal(await field('Starting cash').count(),1);assert(await field('Starting cash').isVisible());
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
     await resize(1440,930);
-    await button('Project browser').click();await button('Open project').click();await field('Adventure world map').waitFor();
+    await button('Project browser').click();await button('Open project').click();await button('Project sidebar').waitFor();
     await workflow('Gameplay');await tab('Economy').click();
     assert.equal(await field('Release duration (seconds)').inputValue(),'181');
     assert.deepEqual(errors,[]);

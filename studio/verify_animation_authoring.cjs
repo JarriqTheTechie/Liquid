@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {promisify} = require('node:util');
-const {_electron} = require('playwright-core');
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
 
 const route = `
 import hashlib,json,sys
@@ -47,6 +47,14 @@ print(json.dumps({'movement':hashlib.sha256(json.dumps(samples).encode()).hexdig
 
 async function main(exe, originals) {
   const work=fs.mkdtempSync(path.join(os.tmpdir(),'studio-animation-'));
+  if (!originals.length) {
+    const repo=path.resolve(__dirname,'..');
+    const vector=path.join(work,'Orbital Deco source');
+    await promisify(execFile)(path.join(repo,'.venv','Scripts','python.exe'),
+      ['-B','-c','from pathlib import Path; import sys; from engine.example.lumenwake_orbital import materialize; materialize(Path(sys.argv[1]))',vector],
+      {cwd:repo,windowsHide:true});
+    originals=[path.join(repo,'engine','example','lumenwake'),vector];
+  }
   const copies=originals.map((original,i)=>{
     const copy=path.join(work,'edition-'+i);
     fs.cpSync(original,copy,{recursive:true});
@@ -59,19 +67,18 @@ async function main(exe, originals) {
   assert.deepEqual(read(copies[0]),read(copies[1]));
   assert.equal(edge(read(copies[0])).finished,true);
   const env={...process.env,STUDIO_CODEX:path.join(work,'offline.exe')};
-  delete env.ELECTRON_RUN_AS_NODE;
+
   let app;
   try {
     const args = ['--user-data-dir='+path.join(work,'profile')];
-    if (!exe) args.push(__dirname);
-    app=await _electron.launch({executablePath:exe || require("electron"),args,env});
+    app=await launchDesktop({executablePath:exe || developmentExecutable(),args,env});
     const page=await app.firstWindow(),errors=[];
     page.on('pageerror',error=>errors.push(error.message));
     const button=name=>page.getByRole('button',{name,exact:true});
     for(const [i,copy] of copies.entries()) {
-      await app.evaluate(({dialog},{copy,other,output})=>{
-        dialog.showOpenDialog=async (...args)=>({canceled:false,filePaths:[args.at(-1).title.includes('another editable')?other:copy]});
-        dialog.showSaveDialog=async ()=>({canceled:false,filePath:output});
+      await app.configure(async ({files, window},{copy,other,output})=>{
+        files.open=async (...args)=>({canceled:false,filePaths:[args.at(-1).title.includes('another editable')?other:copy]});
+        files.save=async ()=>({canceled:false,filePath:output});
       },{copy,other:copies[1],output:exports[i]});
       if(i) await page.getByTitle('Project browser').click();
       await button('Open project').click({noWaitAfter:true});
@@ -90,7 +97,7 @@ async function main(exe, originals) {
       if(i===0) {
         await completion.uncheck();
         await page.keyboard.press('Control+s');
-        await page.locator('.save-state:visible').filter({hasText:/^Saved$/}).first().waitFor();
+        await page.getByTitle('Save project (Ctrl+S)',{exact:true}).waitFor();
         assert(!edge(read(copy)).finished);
         await button('Manage controller').click();
         await button('Apply to another project…').click();
@@ -140,5 +147,5 @@ async function main(exe, originals) {
   }
 }
 const [executable,...projects]=process.argv.slice(2);
-assert(executable && projects.length===2,'Pass a Studio executable or --dev, a painted project and a vector project.');
+assert(executable && [0,2].includes(projects.length),'Pass a Studio executable or --dev and optionally a painted project and its corresponding vector edition.');
 main(executable==="--dev" ? undefined : path.resolve(executable),projects.map(p=>path.resolve(p))).catch(e=>{console.error(e);process.exitCode=1});

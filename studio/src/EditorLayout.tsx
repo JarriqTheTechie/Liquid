@@ -7,12 +7,14 @@ import {folderRows, type AssetRow} from "./projectAssetRows";
 import {VIEWPORT_ASSET_TYPE} from "./viewportItems";
 import type {CameraEffectsDocument, RenderEnvironment} from "./rendering2d";
 import {panelLabels, type MapName, type useEditorPanel} from "./editorDestinations";
+import {PurposeTabs} from "./WorkflowShell";
+import {InspectorOutlet} from "./WorkspaceInspector";
 import "./editor-layout.css";
 
 export type WorkflowDock = {id:DockId; title:string; content:ReactNode};
 type EditorLayoutProps = {
   mapName:MapName; panels:ReturnType<typeof useEditorPanel>; mapAction:()=>void; showMapActions:boolean;
-  tree: ReactNode; assets: ReactNode; viewport: ReactNode; inspector: ReactNode;
+  tree: ReactNode; assets: ReactNode; viewport: ReactNode; inspector: ReactNode; workspaces:ReactNode; inspectorScope:string;
   tasks:WorkflowDock[]; activeTask?:DockId; navigation?:number; onShortcut:(action:DockShortcut,id:DockId)=>void; shaderMaterials?: ReactNode; onCloseTask: () => void;
   hudEditor?: (close: () => void) => ReactNode;
   onHudOpen?: () => void;
@@ -26,21 +28,23 @@ type EditorLayoutProps = {
 const panelSizeKey = "studio.layout.taskPercent";
 const clampSize = (size: number) => Math.max(26, Math.min(68, size));
 
-export function EditorLayout({mapName, panels, mapAction, showMapActions, tree, assets, viewport, inspector, tasks, activeTask, navigation, onShortcut, shaderMaterials, hudEditor, onHudOpen, rendering, cameraPreview, previewKey, cameraSettings, hudSettings, catalog, tutorial, onCloseTask,
+export function EditorLayout({mapName, panels, mapAction, showMapActions, tree, assets, viewport, inspector, workspaces, inspectorScope, tasks, activeTask, navigation, onShortcut, shaderMaterials, hudEditor, onHudOpen, rendering, cameraPreview, previewKey, cameraSettings, hudSettings, catalog, tutorial, onCloseTask,
   treeOpen = true, inspectorOpen = true, onToggleTree, onToggleInspector}: EditorLayoutProps) {
   const {panel, setPanel, openPanel} = panels;
   const selected = panel ?? activeTask;
   const taskTitle = panel ?? tasks.find(tool=>tool.id===activeTask)?.title;
-  const animationDetached = useDockDetached("animation");
-  const gameplayDetached = useDockDetached("gameplay");
-  const playtestDetached = useDockDetached("playtest");
-  const artDetached = useDockDetached("art");
+  const selectedDetached = useDockDetached(selected??"build");
   const treeDetached = useDockDetached("tree"), assetsDetached = useDockDetached("assets"), inspectorDetached = useDockDetached("inspector");
   const [splitOverrides, setSplitOverrides] = useState<Partial<Record<DockId, boolean>>>({});
-  const selectedDetached = selected==="animation" ? animationDetached : selected==="gameplay" ? gameplayDetached : selected==="playtest" ? playtestDetached : selected==="art" ? artDetached : false;
-  const isSplit = selected ? (splitOverrides[selected] ?? (selected==="art")) : true;
-  const centralTask = (selected==="animation" || selected==="gameplay" || selected==="playtest" || selected==="art")
-    && !selectedDetached && (selected==="animation" || !isSplit);
+  const [sideTab,setSideTab]=useState<"Hierarchy"|"Files">("Hierarchy");
+  const [inspectorHost,setInspectorHost]=useState<HTMLDivElement|null>(null);
+  useEffect(()=>{
+    const show=()=>setSideTab("Files");
+    window.addEventListener("studio-browse-files",show);
+    return ()=>window.removeEventListener("studio-browse-files",show);
+  },[]);
+  const isSplit = selected ? !!splitOverrides[selected] : true;
+  const centralTask = !!selected && !selectedDetached && !isSplit && !["rendering","shaders","hud"].includes(selected);
   useEffect(()=>{if(panel==="hud")onHudOpen?.();},[panel]);
   const [camera,setCamera]=useState<{image:string;driver:string}|null>(null), [previewTime,setPreviewTime]=useState(0);
   const [previewStatus,setPreviewStatus]=useState("");
@@ -114,18 +118,22 @@ export function EditorLayout({mapName, panels, mapAction, showMapActions, tree, 
     window.addEventListener("studio-reset-layout",reset);
     return ()=>window.removeEventListener("studio-reset-layout",reset);
   },[]);
-  return <MapDrawingProvider location={`${previewKey}/${navigation}/${selected}`}><DockShortcutContext.Provider value={onShortcut}><div className="editor-layout" data-tree={treeOpen&&!(treeDetached&&assetsDetached)} data-inspector={inspectorOpen&&!inspectorDetached}>
+  return <MapDrawingProvider location={`${previewKey}/${navigation}/${selected}`}><DockShortcutContext.Provider value={onShortcut}><div className="editor-layout" data-tree={treeOpen} data-inspector={inspectorOpen&&!inspectorDetached} data-task={selected} data-central={centralTask}>
     <div className="editor-dock-controls" role="group" aria-label="Editor docks">
       <button type="button" onClick={onToggleTree} aria-controls={id+"-left"} aria-expanded={treeOpen}><Icon name="layers" size={14}/> Tree &amp; Files</button>
       <button type="button" onClick={onToggleInspector} aria-controls={id+"-right"} aria-expanded={inspectorOpen}><Icon name="settings" size={14}/> Inspector</button>
       <button type="button" onClick={reset}>Reset layout</button>
     </div>
-    <div className="editor-left" id={id+"-left"} hidden={!treeOpen||treeDetached&&assetsDetached} data-tree-out={treeDetached} data-assets-out={assetsDetached}>
+    <div className="editor-left" id={id+"-left"} hidden={!treeOpen} data-tree-out={treeDetached} data-assets-out={assetsDetached}>
+      <div className="studio-project-navigation">{workspaces}</div>
+      <div className="studio-sidebar-tabs"><PurposeTabs label="Project contents" items={["Hierarchy","Files"] as const} value={sideTab} onChange={setSideTab}/></div>
+      <div className="studio-sidebar-content" data-current={sideTab}>
       <FloatingDock id="tree" title={mapName+" tree"}><div className="editor-tree">{tree}</div>
         {catalog && <button type="button" className="editor-catalog-button" onClick={()=>openPanel("game-scenes")}>{panelLabels["game-scenes"]}</button>}
       </FloatingDock>
       {tutorial && <aside className="editor-tutorial">{tutorial}</aside>}
       <FloatingDock id="assets" title="Files & Sprites">{assets}</FloatingDock>
+      </div>
     </div>
     <div className="editor-center" ref={center} style={{"--task-size":size+"%"} as CSSProperties}>
       {showMapActions && !centralTask && <div className="map-editing-actions" role="group" aria-label={mapName+" editing"}>
@@ -163,21 +171,24 @@ export function EditorLayout({mapName, panels, mapAction, showMapActions, tree, 
             setSize(current => clampSize(event.key === "Home" ? 26 : event.key === "End" ? 68 :
               current + (event.key === "ArrowUp" ? 4 : -4)));
           }}/>
+        <InspectorOutlet.Provider value={{scope:panel??inspectorScope,host:inspectorOpen||inspectorDetached?inspectorHost:null}}>
         {[...tasks,...assetTools].map(tool=><TaskDock key={tool.id} tool={tool} active={selected===tool.id}
           close={panel?closePanel:onCloseTask} visual={tool.id==="hud"||tool.id==="shaders"}
           canSplit={tool.id==="gameplay"||tool.id==="playtest"||tool.id==="art"}
-          split={splitOverrides[tool.id] ?? (tool.id==="art")}
-          onToggleSplit={()=>setSplitOverrides(prev=>({...prev, [tool.id]: !(prev[tool.id] ?? (tool.id==="art"))}))}
+          split={!!splitOverrides[tool.id]}
+          onToggleSplit={()=>setSplitOverrides(prev=>({...prev, [tool.id]: !prev[tool.id]}))}
           onRestoreHud={onHudOpen}
           previewActions={cameraPreview&&<div className="shader-preview-tools">{previewButton}
             <button type="button" aria-label="Camera preview options" aria-expanded={previewOptions} onClick={()=>setPreviewOptions(!previewOptions)}><Icon name="settings" size={15}/></button></div>}
           previewControls={cameraPreview&&<><div className="shader-camera-options" hidden={!previewOptions}>{previewFields}</div>
             {previewStatus&&<output className="shader-camera-status" aria-live="polite">{previewStatus}</output>}</>}
           renderingControls={cameraPreview&&<div className="render-preview-controls">{previewFields}{previewButton}{previewStatus&&<output>{previewStatus}</output>}</div>}
-          />)}
+          />)}</InspectorOutlet.Provider>
       </section>
     </div>
-    <div className="editor-right" id={id+"-right"} hidden={!inspectorOpen||inspectorDetached}><FloatingDock id="inspector" title="Inspector">{inspector}</FloatingDock></div>
+    <div className="editor-right" id={id+"-right"} hidden={!inspectorOpen||inspectorDetached}><FloatingDock id="inspector" title="Inspector">
+      <div className="context-inspector-target" ref={setInspectorHost}/><div className="room-selection-inspector">{inspector}</div>
+    </FloatingDock></div>
   </div></DockShortcutContext.Provider></MapDrawingProvider>;
 }
 

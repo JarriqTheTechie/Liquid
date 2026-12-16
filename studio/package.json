@@ -1,21 +1,23 @@
 {
-  "name": "liquidation-studio",
-  "productName": "Liquidation Studio",
-  "version": "0.16.0",
+  "name": "liquid",
+  "productName": "Liquid",
+  "version": "0.17.1",
   "private": true,
   "type": "module",
-  "main": "desktop/main.cjs",
   "engines": {
     "node": ">=22.12.0"
   },
   "scripts": {
     "build": "tsc --noEmit && vite build",
     "test": "node --test test_movement.cjs test_proposals.cjs test_authoring.cjs test_rules_studio.cjs test_art_reference.cjs test_story.cjs test_blank_starters.cjs test_art_deletion.cjs test_room_deletion.cjs test_art_queue.cjs test_dock_windows.cjs",
-    "prestart": "node node_modules/electron/install.js && npm run build",
-    "start": "electron .",
-    "package:win": "python package_studio.py"
+    "prestart": "python package_studio.py --prepare-dev-kits && npm run build",
+    "start": "cargo run --locked --manifest-path src-tauri/Cargo.toml",
+    "package:win": "python package_studio.py",
+    "verify:win": "node verify_tauri.cjs",
+    "verify:workflows": "node verification/workflows.cjs"
   },
   "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
     "react": "^19.2.0",
     "react-dom": "^19.2.0"
   },
@@ -23,9 +25,12 @@
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
     "@vitejs/plugin-react": "^4.5.0",
+    "classic-level": "^3.0.0",
     "electron": "45.5.0",
     "playwright-core": "^1.65.1",
+    "pngjs": "^7.0.0",
     "typescript": "~5.9.3",
-    "vite": "^6.3.0"
+    "vite": "^6.3.0",
+    "ws": "^8.23.2"
   }
 }

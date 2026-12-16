@@ -1,6 +1,7 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
-const {_electron}=require('playwright-core');
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
+const {sidebarTab} = require('./verify_navigation.cjs');
 
 async function verify(){
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'studio-tileset-'));
@@ -14,12 +15,12 @@ async function verify(){
     for(let y=1;y<=3;y++)for(let x=1;x<=5;x++)floor.rows[y][x]=0;
     write('levels/dispatch.json',level);
     const dev=process.argv[2]==='--dev';
-    const executablePath=dev?require('electron'):path.resolve(process.argv[2]||'dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe');
-    const env={...process.env,STUDIO_CODEX:path.join(temp,'offline.exe')};delete env.ELECTRON_RUN_AS_NODE;
-    app=await _electron.launch({executablePath,args:[...(dev?[__dirname]:[]),'--user-data-dir='+path.join(temp,'profile')],env});
-    await app.evaluate(({dialog,BrowserWindow},dir)=>{
-      dialog.showOpenDialog=async()=>({canceled:false,filePaths:[dir]});
-      const window=BrowserWindow.getAllWindows()[0];window.unmaximize();window.setContentSize(1500,1050);
+    const executablePath=dev?developmentExecutable():path.resolve(process.argv[2]||'dist/Liquid-Windows-x64/Liquid.exe');
+    const env={...process.env,STUDIO_CODEX:path.join(temp,'offline.exe')};
+    app=await launchDesktop({executablePath,args:['--user-data-dir='+path.join(temp,'profile')],env});
+    await app.configure(async ({files, window},dir)=>{
+      files.open=async()=>({canceled:false,filePaths:[dir]});
+      await window.resizeContent(1500,1050);
     },root);
     const page=await app.firstWindow();page.setDefaultTimeout(18000);
     const button=(name,within=page)=>within.getByRole('button',{name,exact:true});
@@ -58,16 +59,21 @@ async function verify(){
     await save();
     assert.deepEqual(read('levels/dispatch.json').world2d.entities.find(e=>e.name===floor.name).rows[2].slice(2,5),[1,3,2]);
     await button('Sorting Office',tree).click();
+    await page.getByTitle('Room tree · Sorting Office',{exact:true}).waitFor({state:'attached'});
+    await sidebarTab(page,'Files');
     const asset=page.getByRole('region',{name:'Files & Sprites'}).getByRole('button',{name:file,exact:true});
     await asset.dblclick();await page.getByLabel('Layer name').fill('Shared walkway');await button('Add layer').click();
     await save();
     const other=read('levels/sorting.json').world2d.entities.find(e=>e.name==='Shared walkway');
     assert.equal(other.tileset_source,file);assert.equal(other.tileset.tiles[0].collision,'solid');
+    await sidebarTab(page,'Hierarchy');
     await button('Shared walkway',tree).click();
     await button('Tile 1').click();await (await expand('Tile collision')).getByRole('combobox',{name:'Collision',exact:true}).selectOption('top');
     await save();assert.equal(read(file).tiles[0].collision,'top');
     assert.equal(read('levels/dispatch.json').world2d.entities.find(e=>e.name===floor.name).tileset.tiles[0].collision,'top');
-    await button(level.name,tree).click();await button(floor.name,tree).click();
+    await button(level.name,tree).click();
+    await page.getByTitle('Room tree · '+level.name,{exact:true}).waitFor({state:'attached'});
+    await button(floor.name,tree).click();
     await button('Tile 3').click();await button('Move tile earlier',await expand('Reusable TileSet')).click();
     const stamp=await expand('Tile stamps');
     await stamp.getByLabel('Stamp name').fill('walkway strip');

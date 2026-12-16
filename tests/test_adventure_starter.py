@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 
 import engine
-from engine.adventure import AdventureCampaign
+from engine.adventure import AdventureCampaign, AdventureGame
 from engine.adventure_playtest import CampaignPilot
 from engine.adventure_scenarios import run_scenarios
 from engine.adventure_view import AdventureView
@@ -23,6 +23,56 @@ def press(view: AdventureView, *keys: Key) -> None:
 
 
 class TestAdventureStarter(TestCase):
+    def test_starting_view_lasts_until_movement_and_skips_checkpoints(self) -> None:
+        data = json.loads((SOURCE / "campaign.json").read_bytes())
+        data["presentation"]["startingCamera"] = {"x": 50, "y": 200, "height": 150}
+        campaign = AdventureCampaign(data, SOURCE)
+        with TemporaryDirectory() as directory:
+            view = AdventureView(campaign, engine.AssetDirectory(SOURCE), {}, Path(directory))
+            view.scene.viewport = engine.Viewport(window_size=(800, 600))
+            view.update_view()
+            self.assertEqual(view.scene.camera2d.position, engine.Vec2(-50, 125))
+            self.assertEqual(view.scene.camera2d.zoom, 4)
+            self.assertEqual((view.game.state["x"], view.game.state["y"]), campaign.start)
+            self.assertTrue(view.game.save())
+            press(view, Key.RIGHT)
+            self.assertIsNone(view.game.opening_view())
+            view.game.state["x"], view.game.state["y"] = campaign.start
+            view.update_view()
+            self.assertIsNone(view.game.opening_view())
+            restored = AdventureView(campaign, engine.AssetDirectory(SOURCE), {}, Path(directory))
+            self.assertIsNone(restored.game.opening_view())
+            self.assertEqual(restored.scene.camera2d.zoom,
+                             restored.scene.viewport.window_size[1] / data["presentation"]["cameraHeight"])
+
+    def test_invalid_starting_view_reports_the_field(self) -> None:
+        data = json.loads((SOURCE / "campaign.json").read_bytes())
+        for field, invalid in (("x", True), ("y", None), ("height", 0), ("height", float("nan"))):
+            with self.subTest(field=field, invalid=invalid):
+                data["presentation"]["startingCamera"] = {"x": 0, "y": 0, "height": 50, field: invalid}
+                with self.assertRaisesRegex(ValueError, f"presentation.startingCamera.{field}"):
+                    AdventureCampaign(data, SOURCE)
+
+    def test_nassau_uses_the_opening_frame_before_its_custom_follow_camera(self) -> None:
+        from proj.world import CityView
+
+        root = Path(__file__).resolve().parents[1] / "proj"
+        data = json.loads((root / "campaign.json").read_bytes())
+        data["presentation"]["startingCamera"] = {"x": 505, "y": 320, "height": 250}
+        game = AdventureGame(AdventureCampaign(data, root))
+        scene = engine.Scene()
+        scene.viewport = engine.Viewport(window_size=(1000, 500))
+        view = CityView(scene, engine.AssetDirectory(root), game)
+        game.step(1 / 60)
+        view.update(1 / 60)
+        self.assertEqual(scene.camera2d.position, engine.Vec2(255, 195))
+        self.assertEqual(scene.camera2d.zoom, 2)
+        self.assertEqual((game.state["x"], game.state["y"]), game.campaign.start)
+        game.step(1 / 60, 1, 0)
+        view.update(1 / 60)
+        self.assertEqual(scene.camera2d.zoom, 500 / data["presentation"]["cameraHeight"])
+        self.assertNotEqual(scene.camera2d.position, engine.Vec2(255, 195))
+
     def test_original_campaign_dialogue_mission_and_checkpoint(self) -> None:
         campaign = AdventureCampaign.load(SOURCE)
         config = json.loads((SOURCE / "game.json").read_bytes())

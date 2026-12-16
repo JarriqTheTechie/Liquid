@@ -180,7 +180,7 @@ function overview(before:RecordData,after:RecordData) {
   }
   return changes;
 }
-export function AdventureDraft({data,section,id,required,actor,apply,close,activity}:{data:RecordData;section:string;id:string;required?:{model:string;effort:string};
+export function AdventureDraft({data,section,id,required,actor,apply,close,activity,asset}:{data:RecordData;section:string;id:string;required?:{model:string;effort:string};asset?:string;
   actor?:{campaign:RecordData;slot:"rig"|"controller"};
   apply:(d:RecordData)=>void;close:()=>void;activity:(v:boolean)=>void}) {
   const [prompt,setPrompt]=useState(""),[models,setModels]=useState<ArtState["models"]>([]),[model,setModel]=useState(""),[effort,setEffort]=useState("");
@@ -192,9 +192,9 @@ export function AdventureDraft({data,section,id,required,actor,apply,close,activ
     else if(required&&!m)setError("The required project model is unavailable.");
     }).catch(e=>here&&setError(errorText(e)));return()=>{here=false;};},[]);
   const stale=!!draft&&draft.base!==JSON.stringify(data),changes=draft?overview(data,draft.data):[];
-  return <section className="adv-draft" role="dialog" aria-label="AI campaign draft"><header><Icon name="sparks"/><h2>Draft with AI</h2>
+  return <section className="adv-draft" role="dialog" aria-label="Ask Studio"><header><Icon name="sparks"/><h2>Ask Studio</h2>
     <button aria-label="Close AI draft" disabled={busy} onClick={close}><Icon name="close"/></button></header>
-    <p className="quiet">{sectionTitle(section)}{id?" / "+id:""}</p>
+    <p className="quiet">{sectionTitle(section)}{id?" / "+id:""}{asset?" · Artwork "+asset:""}</p>
     <label className="adv-field"><span>{draft?"Revision request":"Describe the change"}</span><textarea aria-label="Campaign draft instructions"
       autoFocus value={prompt} onChange={e=>setPrompt(e.target.value)} rows={4}/></label>
     <TaskDisclosure scope="adventure.authoring" name="Generation settings" summary={required ? required.model + " · " + required.effort : undefined}>
@@ -205,7 +205,7 @@ export function AdventureDraft({data,section,id,required,actor,apply,close,activ
     </TaskDisclosure>
     <button className="primary" disabled={!prompt.trim()||!model||busy} onClick={async()=>{
       setBusy(true);activity(true);setError("");try{
-        const r=await invoke<{data:RecordData;summary:string}>("draftAdventure",{data:draft&&!stale?draft.data:data,section,selection:id,prompt,model,effort,actor});
+        const r=await invoke<{data:RecordData;summary:string}>("draftAdventure",{data:draft&&!stale?draft.data:data,section,selection:id,prompt:asset?"Selected artwork: "+asset+"\n"+prompt:prompt,model,effort,actor});
         setDraft({...r,base:JSON.stringify(data)});setPrompt("");
       }catch(e){setError(errorText(e));}finally{setBusy(false);activity(false);}
     }}>{busy?"Drafting…":draft?"Revise draft":"Generate draft"}</button>

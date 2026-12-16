@@ -1,30 +1,29 @@
 const {tab, workflow} = require("./verify_navigation.cjs");
-// Exercise Rules authoring through Electron with a disposable project and profile.
+// Exercise Rules authoring through the packaged Studio with a disposable project and profile.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { parseArgs } = require("node:util");
-const { _electron } = require("playwright-core");
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
 
 async function main() {
   const { values } = parseArgs({ options: { exe: { type: "string" }, "sheet-only": { type: "boolean" } } });
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "studio-rules-editor-"));
   const env = { ...process.env, STUDIO_CODEX: path.join(dir, "offline.exe") };
-  delete env.ELECTRON_RUN_AS_NODE;
+
   const args = ["--user-data-dir=" + path.join(dir, "profile")];
-  if (!values.exe) args.push(__dirname);
-  const app = await _electron.launch({
-    executablePath: values.exe ? path.resolve(values.exe) : require("electron"),
+  const app = await launchDesktop({
+    executablePath: values.exe ? path.resolve(values.exe) : developmentExecutable(),
     env,
     args,
     timeout: 45000,
   });
   let window;
   try {
-    await app.evaluate(({ BrowserWindow, dialog }, dir) => {
-      BrowserWindow.getAllWindows()[0].setSize(1440, 900);
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });
+    await app.configure(async ({files, window}, dir) => {
+      await window.resize(1440, 900);
+      files.open = async () => ({ canceled: false, filePaths: [dir] });
     }, dir);
     const page = (window = await app.firstWindow());
     const errors = [];
@@ -219,16 +218,16 @@ async function main() {
     await workflow(page, "Art");
     await tab(page, "Styles & References").click();
     await page.keyboard.press("Alt+ArrowLeft");
-    assert.equal(await tab(page,"Create & Revise").getAttribute("aria-selected"),"true");
+    await tab(page,"Library").and(page.locator('[aria-selected=true]')).waitFor();
     await page.evaluate(() => history.back());
     assert.equal(await ruleName.inputValue(), "Unsaved rule navigation");
-    await button("Draft rule").click();
+    await button("Ask Studio").click();
     await field("Instructions").fill("Keep this draft through back navigation");
     await page.keyboard.press("Escape");
     assert.equal(await ruleName.inputValue(), "Unsaved rule navigation");
-    await button("Draft rule").click();
+    await button("Ask Studio").click();
     assert.equal(await field("Instructions").inputValue(), "Keep this draft through back navigation");
-    await button("Back to Event sheet").click();
+    await button("Close authoring").click();
     await page.getByRole("navigation",{name:"Studio workspaces"}).getByRole("button",{name:"Room",exact:true}).click();
     assert.equal(await sceneInspector.getByLabel("Selected object").inputValue(), "to-sorting");
     await page.keyboard.press("Control+k");

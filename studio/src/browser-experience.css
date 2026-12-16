@@ -100,6 +100,7 @@
 
 .project-cover {
   display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   width: 100%;
   aspect-ratio: 4 / 3;
@@ -107,7 +108,7 @@
   border-radius: var(--studio-radius);
   background: var(--control);
 }
-.project-cover img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 62%; }
+.project-cover img { display: block; min-width: 0; min-height: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 62%; }
 .project-cover[data-cover-kind="custom"] img { object-fit: contain; object-position: center; }
 .title-cover {
   color: light-dark(hsl(var(--cover-hue) 30% 27%), hsl(var(--cover-hue) 36% 82%));

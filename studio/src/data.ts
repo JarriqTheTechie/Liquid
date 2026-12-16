@@ -332,6 +332,7 @@ export interface ArtProgress {
   status: "running" | "ready" | "cancelled" | "failed";
   stage: string;
   label: string;
+  provider?: {name: string; model?: string; effort?: string};
   percent?: number;
 }
 export interface ProposalProgress {
@@ -345,6 +346,7 @@ export interface ProposalProgress {
 declare global {
   interface Window {
     studio: {
+      nativeHost?: "tauri";
       onDockEvent?: (cb: (event: {id: string; kind: "redock" | "closed"}) => void) => () => void;
       onAppearance?: (cb: (state: StudioAppearance) => void) => () => void;
       invoke: (command: string, payload?: unknown) => Promise<unknown>;
@@ -356,7 +358,7 @@ declare global {
   }
 }
 export async function invoke<T>(command: string, payload?: unknown): Promise<T> {
-  if (!window.studio) throw Error("Open Liquidation Studio in its desktop window to access your projects.");
+  if (!window.studio) throw Error("Open Liquid in its desktop window to access your projects.");
   return (await window.studio.invoke(command, payload)) as T;
 }
 export function importProjectArtwork(level?: string) {

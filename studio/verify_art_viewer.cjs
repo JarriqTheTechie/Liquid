@@ -1,16 +1,15 @@
+const {pngFromBgra} = require('./verification/images.cjs');
 // Run against a built renderer with --dev, or pass --exe for a packaged Studio.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { parseArgs } = require('node:util');
-const { _electron } = require('playwright-core');
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
 const { workflow, tab } = require('./verify_navigation.cjs');
 
 const { values } = parseArgs({ options: { dev: { type: 'boolean' }, exe: { type: 'string' } } });
-const executablePath = path.resolve(values.exe ?? path.join(__dirname, values.dev
-  ? 'node_modules/electron/dist/electron.exe'
-  : '../dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe'));
+const executablePath = path.resolve(values.exe ?? (values.dev ? developmentExecutable() : path.join(__dirname,'../dist/Liquid-Windows-x64/Liquid.exe')));
 // ViewBox-only SVGs with this ratio have fractional default dimensions in Chromium.
 const shapes = [{ name: 'wide', width: 3072, height: 192 }, { name: 'tall', width: 192, height: 3072 }];
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
@@ -19,10 +18,7 @@ async function addFixtures(app, project) {
   fs.mkdirSync(path.join(project,'art'),{recursive:true});
   for (const { name, width, height } of shapes) {
     const base = path.join(project, 'art', 'viewer-' + name);
-    const encoded = await app.evaluate(({ nativeImage }, { width, height }) => {
-      return nativeImage.createFromBitmap(Buffer.alloc(width * height * 4, 255), { width, height }).toPNG().toString('base64');
-    }, { width, height });
-    fs.writeFileSync(base + '.png', Buffer.from(encoded, 'base64'));
+    fs.writeFileSync(base + '.png', pngFromBgra(Buffer.alloc(width * height * 4, 255), width, height));
     fs.writeFileSync(base + '.svg', `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}"><rect width="${width}" height="${height}" fill="#326fa9"/></svg>`);
   }
 }
@@ -73,17 +69,15 @@ async function pan(page, figure) {
 }
 
 async function resize(app, page, width, height) {
-  await app.evaluate(({ BrowserWindow }, { width, height }) => {
-    const win = BrowserWindow.getAllWindows()[0];
-    if (win.isMaximized()) win.unmaximize();
-    win.setContentSize(width, height);
+  await app.configure(async ({files, window}, { width, height }) => {
+    await window.resizeContent(width, height);
   }, { width, height });
   await page.waitForFunction(({ width, height }) => Math.abs(innerWidth - width) < 3 && Math.abs(innerHeight - height) < 3, { width, height });
 }
 
 async function exercise(app, project) {
   await addFixtures(app, project);
-  await app.evaluate(({ dialog }, file) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] }); }, project);
+  await app.configure(async ({files, window}, file) => { files.open = async () => ({ canceled: false, filePaths: [file] }); }, project);
   const page = await app.firstWindow();
   page.setDefaultTimeout(15000);
   const errors = [];
@@ -91,8 +85,9 @@ async function exercise(app, project) {
   await resize(app, page, 1280, 800);
   await button(page, 'Open project').click();
   await workflow(page, 'Art');
-  await page.getByRole('separator',{name:'Resize task panel'}).press('End');
   await tab(page, 'Create & Revise', 'Art purposes').click();
+  const splitter=page.getByRole('separator',{name:'Resize task panel'});
+  if(await splitter.isVisible()) await splitter.press('End');
   await button(page, 'Edit existing').click();
   const picker = page.getByLabel('Project artwork', { exact: true });
   const figures = page.locator('.art-canvases figure');
@@ -206,15 +201,15 @@ async function exercise(app, project) {
 
 async function verify() {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-art-viewer-'));
+  let passed=false;
   try {
     for (const [name, source] of [['platformer', '../engine/example/depot'], ['adventure', '../engine/example/adventure']]) {
       const project = path.join(work, name);
       fs.cpSync(path.resolve(__dirname, source), project, { recursive: true });
       const env = { ...process.env, STUDIO_CODEX: path.join(work, 'offline.exe') };
-      delete env.ELECTRON_RUN_AS_NODE;
+
       const args = ['--user-data-dir=' + path.join(work, name + '-profile')];
-      if (values.dev) args.push(__dirname);
-      const app = await _electron.launch({ executablePath, args, env });
+      const app = await launchDesktop({ executablePath, args, env });
       try {
         await exercise(app, project);
         console.log(`Verified ${name} crop drawing, moving, resizing, saved revision, zoom and compact comparison.`);
@@ -222,8 +217,10 @@ async function verify() {
         await app.close();
       }
     }
+    passed=true;
   } finally {
-    if (path.dirname(fs.realpathSync(work)) === fs.realpathSync(os.tmpdir())) fs.rmSync(work, { recursive: true, maxRetries: 4 });
+    if (!passed) console.error("Retained verification project:",work);
+    if (passed && path.dirname(fs.realpathSync(work)) === fs.realpathSync(os.tmpdir())) fs.rmSync(work, { recursive: true, maxRetries: 20 });
   }
 }
 

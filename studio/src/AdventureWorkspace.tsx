@@ -13,13 +13,15 @@ import {campaignTimelineTargets} from "./adventureBranches";
 import {NavigationRegions,type NavigationData} from "./NavigationRegions";
 import {PropertyTimeline,type PropertyTimelineData} from "./PropertyTimeline";
 import {useEditorDocks} from "./useEditorDocks";
+import {readLocation,rememberLocation} from "./editorLocation";
+import {useAssistantFocus} from "./useAssistantFocus";
 import {useSceneClipboard} from "./useSceneClipboard";
 import {RenameObjectDialog} from "./RenameObjectDialog";
 import {BuildTutorial} from "./BuildTutorial";
 import {getBuildGuide} from "./hollowmereTutorials";
 import {StatusDetails} from "./StatusDetails";
 import {Icon} from "./Icon";
-import {PurposeTabs,WorkflowShell,type StudioCommand,type Workflow} from "./WorkflowShell";
+import {PurposeTabs,WorkflowShell,WorkspaceNavigation,type StudioCommand,type Workflow} from "./WorkflowShell";
 import {useControllerSettings} from "./ControllerSettings";
 import {panelLabels, panelCommands, useEditorPanel} from "./editorDestinations";
 import {useWorkflowHistory} from "./workflowHistory";
@@ -82,8 +84,13 @@ export function AdventureWorkspace({project:initial,onHome,firstPlayLabel,onFirs
     return base.current.data;
   });
   const current=useRef(data);
-  const [location,setLocation]=useState<Location>(()=>initialDestination(data,"World","districts"));
-  const [toolLocations,setToolLocations]=useState<Partial<Record<ToolTab,Location>>>({});
+  const [savedView]=useState(()=>readLocation<{location:Location;world:Location;tools:Partial<Record<ToolTab,Location>>;clip:string;panel?:keyof typeof panelLabels}>(project.path));
+  function validLocation(value:Location|undefined):value is Location {
+    return !!value&&["World","Campaign","Screens","Animation","Art","Playtests"].includes(value.tab)&&
+      typeof value.section==="string"&&typeof value.id==="string";
+  }
+  const [location,setLocation]=useState<Location>(()=>validLocation(savedView?.location)?savedView.location:initialDestination(data,"World","districts"));
+  const [toolLocations,setToolLocations]=useState<Partial<Record<ToolTab,Location>>>(savedView?.tools??{});
   const [inspectedTool,setInspectedTool]=useState<Location>();
   const [draftLocation,setDraftLocation]=useState<Location>();
   const [navigationCount,setNavigationCount]=useState(0);
@@ -94,8 +101,8 @@ export function AdventureWorkspace({project:initial,onHome,firstPlayLabel,onFirs
   useEffect(()=>{let active=true;void getPersistedFloatingDocks().then(docks=>{if(active)setRestorePreview(docks.includes("animation-preview"));}).catch(()=>{});
     return()=>{active=false;};},[]);
   useEffect(()=>{if(previewFloating)setRestorePreview(false);},[previewFloating]);
-  const [sceneLocation,setSceneLocation]=useState(location);
-  const [inspectScene,setInspectScene]=useState(true);
+  const [sceneLocation,setSceneLocation]=useState(()=>validLocation(savedView?.world)&&savedView.world.tab==="World"?savedView.world:initialDestination(data,"World","districts"));
+  const [inspectScene,setInspectScene]=useState(location.tab!=="Campaign"&&location.tab!=="Screens");
   const [sceneHistory,setSceneHistory]=useState(false);
   const animationTimelineFocused=useRef(false);
   const worldSelection=useRef<ViewportSelectionAccess<WorldItem>|null>(null);
@@ -103,9 +110,10 @@ export function AdventureWorkspace({project:initial,onHome,firstPlayLabel,onFirs
   const [busy,setBusy]=useState(""),[msg,setMessage]=useState(""),[issue,setIssue]=useState(false);
   useProjectArtwork(project.path, setProject, setMessage);
   const [ai,setAi]=useState(false),[drafting,setDrafting]=useState(false),[creatingArt,setCreatingArt]=useState(false);
-  const [artSeen,setArtSeen]=useState(false),[playing,setPlaying]=useState(false);
+  useAssistantFocus(ai);
+  const [artSeen,setArtSeen]=useState(location.tab==="Art"),[playing,setPlaying]=useState(false);
   const [checkRequest,setCheckRequest]=useState(0);
-  const [selectedClip,setSelectedClip]=useState("");
+  const [selectedClip,setSelectedClip]=useState(savedView?.clip??"");
   const [readyArt,setReadyArt]=useState<{target:string;id:string}|null>(null);
   const [reviewIntent,setReviewIntent]=useState<{target:string;kind:string;revision:string;nonce:number}>();
   const [pendingArtwork,setPendingArtwork]=useState<PendingArtwork>();
@@ -131,6 +139,12 @@ export function AdventureWorkspace({project:initial,onHome,firstPlayLabel,onFirs
   const worldBrowse=worldDocks.compact ? location.panel==="browse" : worldDocks.docks.browse;
   const worldInspect=worldDocks.compact ? location.panel==="inspect" : worldDocks.docks.inspect;
   const worldLocation=worldActive?location:sceneLocation;
+  useEffect(()=>{
+    if(savedView?.panel && Object.hasOwn(panelLabels,savedView.panel))panels.setPanel(savedView.panel);
+  },[]);
+  useEffect(()=>{
+    rememberLocation(project.path,{location,world:worldLocation,tools:toolLocations,clip:selectedClip,panel:panels.panel});
+  },[project.path,location,worldLocation,toolLocations,selectedClip,panels.panel]);
   const inspectorLocation=inspectScene?worldLocation:inspectedTool??(tab==="Campaign"||tab==="Screens"?location:worldLocation);
   const inspectorRow=findRecord(data,inspectorLocation.section,inspectorLocation.id)??(inspectorLocation.section==="presentation"?{}:undefined);
   const worldRecord=worlds.includes(worldLocation.section)?findRecord(data,worldLocation.section,worldLocation.id):undefined;
@@ -253,7 +267,7 @@ export function AdventureWorkspace({project:initial,onHome,firstPlayLabel,onFirs
     if(w===workflow){if(tab!=="World")focusFloatingDock(campaignDocks[tab]);setNavigationCount(n=>n+1);return;}
     const saved=last.current.get(w);
     if(saved){go({...saved,panel:undefined});return;}
-    switchPurpose(w,w==="Art"?"generate":w==="Animation"?"Clips & Poses":w==="Gameplay"&&gameplay.Rules.length?"Rules":purposeLists[w][0]);
+    switchPurpose(w,w==="Art"?"library":w==="Animation"?"Clips & Poses":w==="Gameplay"&&gameplay.Rules.length?"Rules":purposeLists[w][0]);
   }
   async function save(){
     const pending=current.current;
@@ -262,7 +276,8 @@ export function AdventureWorkspace({project:initial,onHome,firstPlayLabel,onFirs
     const result=await invoke<AdventureSnapshot>("saveAdventure",{data:pending,revision:base.current.revision,motion:changes});
     motion.accept(assets);
     base.current=result;
-    update(current.current===pending?result.data:current.current);
+    const savedChanged=JSON.stringify(pending)!==JSON.stringify(result.data);
+    update(current.current===pending&&savedChanged?result.data:current.current);
     message("Campaign saved.");
   }
   async function action(name:string,task:()=>Promise<void>){
@@ -283,8 +298,13 @@ export function AdventureWorkspace({project:initial,onHome,firstPlayLabel,onFirs
       const base=branch?.world2d.entities[0],prepared={file,name,width:image?Math.max(1,Math.round(image.naturalWidth*scale)):base?.size?.x??32,
         height:image?Math.max(1,Math.round(image.naturalHeight*scale)):base?.size?.y??32};
       if (position) { placeArtwork(position,prepared); return; }
-      selectWorld({...worldLocation,map:{...worldLocation.map,art:true,tool:"select"}});
-      if(compact)setLocation(l=>({...l,panel:undefined}));
+      const next:Location={...worldLocation,map:{...worldLocation.map,art:true,tool:"select"}};
+      if(worldActive){
+        selectWorld(next);
+        if(compact)setLocation(l=>({...l,panel:undefined}));
+      }else{
+        go({...next,panel:compact?undefined:next.panel});
+      }
       setPendingArtwork(prepared);
     });
   }
@@ -658,8 +678,26 @@ export function AdventureWorkspace({project:initial,onHome,firstPlayLabel,onFirs
         })}}/>}
       {tab==="Campaign"&&section!=="projectInputs"&&!singleton&&<AdventureTable data={data} section={section} id={id} select={selectRecord}
         create={event=>append(undefined,event,view)} search={view.filter||""} setSearch={filter=>updateTool({...view,filter})}/>}
+      {tab==="Campaign"&&section==="contacts"&&<div className="adv-dialogue-preview" aria-label="Dialogue preview">{rows.filter(contact=>contact.id===id).map(contact=><section key={id}>
+        <h3>{titleOf(contact)}</h3><p>{str(contact.dialogue)}</p>
+        {records(contact,"choices").map((choice,index)=><button type="button" key={str(choice.id)||index} onClick={()=>{
+          go({...view,fieldGroup:"Dialogue",entries:{...view.entries,choices:index},panel:"inspect"});
+        }}><strong>{str(choice.label)||"Choice "+(index+1)}</strong><span>{str(choice.text)}</span></button>)}
+      </section>)}</div>}
       {tab==="Campaign" && purpose==="Settings" && <button onClick={controllers}><Icon name="controls" size={15}/> Gamepads &amp; Input</button>}
-      {tab==="Campaign"&&section!=="projectInputs"&&singleton&&<button className="adv-inspect-settings" onClick={()=>{setInspectedTool(view);setInspectScene(false);
+      {tab==="Campaign"&&section==="presentation"&&view.fieldGroup==="Audio"&&<div className="adv-sound-library">
+        <header><h2>Sound library</h2><button type="button" disabled={locked} onClick={()=>void action("Importing sound",async()=>{
+          const result=await invoke<{file:string;sounds:string[];assetURLs:Project["assetURLs"]}|null>("importStorySound");
+          if(result)setProject(previous=>({...previous,storySounds:result.sounds,assetURLs:result.assetURLs??previous.assetURLs}));
+        })}><Icon name="upload" size={14}/> Import WAV</button></header>
+        <label className="field">World music<select aria-label="World music" value={object(data.presentation)?str(data.presentation.music):""} onChange={event=>{
+          const file=event.target.value;
+          edit(doc=>{if(!object(doc.presentation))doc.presentation={};if(file)doc.presentation.music=file;else delete doc.presentation.music;});
+        }}><option value="">None</option>{(project.storySounds??[]).map(file=><option key={file}>{file}</option>)}</select></label>
+        {(project.storySounds??[]).map(file=><div className="adv-sound" key={file}><span>{file}</span>
+          <audio controls preload="none" src={project.assetURLs[file]} aria-label={"Audition "+file}/></div>)}
+      </div>}
+      {tab==="Campaign"&&section!=="projectInputs"&&singleton&&!(section==="presentation"&&view.fieldGroup==="Audio")&&<button className="adv-inspect-settings" onClick={()=>{setInspectedTool(view);setInspectScene(false);
         if(compact)setLocation(l=>({...l,panel:"inspect"}));else if(!worldInspect)worldDocks.toggle("inspect");}}>
         <Icon name="settings" size={14}/>Inspect {sectionTitle(section).toLowerCase()}</button>}
       {tab==="Screens"&&<AdventureScreens data={data} project={project} id={id} select={selectRecord} edit={edit}
@@ -709,12 +747,26 @@ export function AdventureWorkspace({project:initial,onHome,firstPlayLabel,onFirs
   const draftView=draftLocation??location;
   return <main className="app adventure" data-art-profile={project.config.artProfile||"vector"}>
     <WorkflowShell workflow={workflow} projectName={project.name} onWorkflow={switchWorkflow} onProjects={()=>void home()}
+      surface={panels.panel?panelLabels[panels.panel]:route.label} sidebarOpen={worldBrowse} toggleSidebar={()=>toggleDock("browse")}
+      inspectorOpen={worldInspect} toggleInspector={()=>toggleDock("inspect")}
+      ask={()=>{setDraftLocation(tab==="Art"?{...worldLocation,asset:location.asset??firstArt}:canDraft?location:inspectorLocation);setAi(true);}}
       playTarget="Game" playDescription={project.name} firstPlayLabel={firstPlayLabel}
       back={{label:navigation.label,run:()=>void navigation.back()}} onSave={()=>{flushInput();void action("Saving",save);}} dirty={dirty}
       playing={playing} onPlay={togglePlay} locked={!!busy||drafting||ai||!!confirm||cropPicker} navigationLocked={navigationLocked||ai||!!confirm||cropPicker}
       projectsDisabled={locked||ai||!!confirm||cropPicker} playDisabled={locked||ai||!!confirm||cropPicker} saveDisabled={locked||ai||!!confirm||cropPicker}
       projectActions={projectActions} commands={commands} mapName="World" onSettings={()=>go({...destination("Campaign","settings"),panel:"inspect"})}/>
-    <EditorLayout mapName="World" panels={panels} showMapActions={workflow==="Build"} mapAction={()=>go(destination("Screens","screens"))} tree={tree} inspector={inspector}
+    <EditorLayout mapName="World" panels={panels} showMapActions={workflow==="Build"} mapAction={()=>go(destination("Screens","screens"))} tree={tree} inspector={inspector} inspectorScope={tab.toLowerCase()}
+      workspaces={<WorkspaceNavigation disabled={navigationLocked||ai||!!confirm||cropPicker} afterChoose={()=>{if(compact)setLocation(l=>({...l,panel:undefined}));}}
+        links={[
+          ...(["Build","Art","Animation","Gameplay","Playtest"] as const).map((w,i)=>({label:w==="Build"?"World":w,icon:["map","art","rig","rules","play"][i],
+            active:!panels.panel&&workflow===w&&tab!=="Screens"&&!["contacts","presentation","encounters"].includes(section),
+            run:()=>w==="Gameplay"&&gameplay.Rules.length?go(destination("Campaign",gameplay.Rules[0])):switchWorkflow(w)})),
+          ...([["Dialogue","Campaign","contacts"],["Encounters","Campaign","encounters"],["Interface","Screens","screens"],["Audio","Campaign","presentation"]] as const).map(([label,t,s])=>({
+            label,icon:label==="Interface"?"grid":label==="Audio"?"controls":"rules",active:!panels.panel&&tab===t&&section===s,
+            run:()=>go({...destination(t,s),fieldGroup:label==="Audio"?"Audio":label==="Dialogue"?"Dialogue":undefined,panel:"inspect"})})),
+          ...(["hud","rendering","shaders","game-scenes"] as const).map(id=>({label:panelLabels[id],icon:id==="hud"?"grid":"layers",
+            active:panels.panel===id,run:()=>panels.openPanel(id)}))
+        ]}/>}
       tutorial={buildGuide && tutorialOpen ? <BuildTutorial key={project.path} guide={buildGuide}
         tutorialId={project.config.tutorialStarter!} path={project.path} close={()=>setTutorialOpen(false)}
         openWorkflow={name=>{switchWorkflow(name);if(compact)setLocation(current=>({...current,panel:"browse"}));}}/> : undefined}
@@ -756,7 +808,7 @@ export function AdventureWorkspace({project:initial,onHome,firstPlayLabel,onFirs
         disabled={locked}/>}
       treeOpen={worldBrowse} inspectorOpen={worldInspect} onToggleTree={()=>toggleDock("browse")} onToggleInspector={()=>toggleDock("inspect")}
       viewport={<div className="adv-world-surface" onPointerDownCapture={()=>setSceneHistory(true)}>
-        <AdventureMap data={data} urls={project.assetURLs} project={project} location={worldLocation} name={project.name} selectionRef={worldSelection}
+        <AdventureMap data={data} urls={project.assetURLs} project={project} location={worldLocation} name={project.name} selectionRef={worldSelection} locked={locked}
           navigate={selectWorldRecord} edit={edit} notice={message} changeView={changeWorldView}
           artworkPlacement={pendingArtwork?{name:pendingArtwork.name,place:placeArtwork,cancel:cancelArtworkPlacement}:undefined}
           onDropArtwork={!locked?beginArtworkPlacement:undefined} controls={<>
@@ -786,8 +838,8 @@ export function AdventureWorkspace({project:initial,onHome,firstPlayLabel,onFirs
         setProject(next);const name=next.assets.find(s=>/\.png$/i.test(s)&&!project.assets.includes(s))||next.assets.find(s=>/\.png$/i.test(s));
         if(name)go({...destination("Art","crop"),asset:name});else message("Choose a PNG sprite to crop.",true);
       })}>Import PNG</button></div></section></div>}
-    {ai&&<div className="adv-overlay" onClick={e=>{if(e.target===e.currentTarget&&!drafting)setAi(false);}}><AdventureDraft data={draftView.tab==="Animation"?player.document:data} section={draftView.section} id={draftView.id}
-      actor={draftView.tab==="Animation"?{campaign:data,slot:draftView.section==="Poses & clips"?"rig":"controller"}:undefined}
+    {ai&&<div className="adv-overlay context-author"><AdventureDraft data={draftView.tab==="Animation"?player.document:data} section={draftView.section} id={draftView.id}
+      asset={tab==="Art"?draftView.asset:undefined} actor={draftView.tab==="Animation"?{campaign:data,slot:draftView.section==="Poses & clips"?"rig":"controller"}:undefined}
       required={project.config.assetGeneration} apply={draftView.tab==="Animation"?d=>motion.edit(a=>{
         const revised=d as unknown as typeof player.raw;
         a.rigs[player.file]=revised.rig;a.controllers[player.controller]=revised.controller;

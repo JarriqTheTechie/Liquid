@@ -1,4 +1,4 @@
-"""Launch Liquidation Pending from the same editable campaign the Studio opens."""
+"""Launch Liquid from the same editable campaign the editor opens."""
 from __future__ import annotations
 
 import argparse
@@ -99,6 +99,7 @@ class Nassau:
         else:
             raise ValueError("Unknown campaign location "+location)
         self.game.state.update(x=x,y=y,interior="")
+        self.game.starting_camera = None
         if interior:
             self.game.act("inside:"+location,location)
 

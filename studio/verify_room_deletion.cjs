@@ -2,13 +2,13 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { _electron } = require('playwright-core');
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
 const { tab } = require('./verify_navigation.cjs');
 
 const argument = process.argv[2];
 const dev = argument === '--dev';
-const executablePath = dev ? require('electron') : path.resolve(argument ??
-  path.join(__dirname, '../dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe'));
+const executablePath = dev ? developmentExecutable() : path.resolve(argument ??
+  path.join(__dirname, '../dist/Liquid-Windows-x64/Liquid.exe'));
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const relativeRoom = 'levels/disused-store.json';
 
@@ -25,14 +25,14 @@ async function main() {
   const story = read('story.json');
   story.rooms['disused-store'] = { jump: true };
   put('story.json', story);
-  const { ELECTRON_RUN_AS_NODE, ...env } = process.env;
+  const env = {...process.env};
   let app;
   try {
-    app = await _electron.launch({ executablePath, env,
-      args: [...(dev ? [__dirname] : []), '--user-data-dir=' + path.join(work, 'profile')] });
-    await app.evaluate(({ BrowserWindow, dialog }, folder) => {
-      const window=BrowserWindow.getAllWindows()[0];window.unmaximize();window.setContentSize(1400,850);
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
+    app = await launchDesktop({ executablePath, env,
+      args: ['--user-data-dir=' + path.join(work, 'profile')] });
+    await app.configure(async ({files, window}, folder) => {
+      await window.resizeContent(1400,850);
+      files.open = async () => ({ canceled: false, filePaths: [folder] });
     }, root);
     const page = await app.firstWindow();
     await button(page, 'Open project').click();
@@ -77,9 +77,13 @@ async function main() {
     await room('Trial Yard').waitFor();
     assert.equal(await button(tree,'Disused store').count(), 0);
 
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1000,720));
+    await app.configure(async ({files, window}) => await window.resizeContent(1000,720));
     const docks=page.getByRole('group',{name:'Editor docks'});
-    await docks.locator('[aria-controls$="-left"][aria-expanded=false]').click();
+    if(!await tree.isVisible()) {
+      const files=docks.locator('[aria-controls$="-left"][aria-expanded=false]');
+      if(await files.isVisible()) await files.click();
+      else await button(page,'Project sidebar').click();
+    }
     await button(tree,'Signal Pier').click();
     await room('Signal Pier').waitFor();
     if(!await button(page,'Delete room').isVisible())await button(docks,'Inspector').click();

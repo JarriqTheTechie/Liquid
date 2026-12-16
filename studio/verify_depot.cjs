@@ -7,7 +7,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { spawnSync } = require('node:child_process');
 const { parseArgs } = require('node:util');
-const { _electron } = require('playwright-core');
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
 const { values } = parseArgs({
   options: { exe: { type: 'string' }, real: { type: 'boolean' }, dev: { type: 'boolean' } },
 });
@@ -15,8 +15,8 @@ const repo = path.resolve(__dirname, '..');
 const executablePath = values.exe
   ? path.resolve(values.exe)
   : values.dev
-    ? path.join(__dirname, 'node_modules/electron/dist/electron.exe')
-    : path.join(repo, 'dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe');
+    ? developmentExecutable()
+    : path.join(repo, 'dist/Liquid-Windows-x64/Liquid.exe');
 const button = (page, name) => page.getByRole('button', { name, exact: true });
 const read = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
 const invoke = (page, cmd, payload) =>
@@ -39,12 +39,13 @@ async function selectRoom(page, name) {
   const tree = page.getByRole('navigation', {name:'Room tree', exact:true});
   if (!await tree.isVisible()) await button(page, 'Show room tree').click();
   await button(tree, name).click();
-  await button(tree, name).and(tree.locator('[aria-current="true"]')).waitFor();
+  await page.getByTitle('Room tree · '+name,{exact:true}).waitFor({state:'attached'});
 }
 
 async function editDepot(page, app, root) {
   const preset = 'Express courier';
   const arrival = 'priority-bay';
+  await settings(page, 'Movement');
   await page.locator('summary[aria-label="Manage presets"]').click();
   await button(page, 'Duplicate preset').click();
   await page.getByLabel('Preset name', { exact: true }).fill(preset);
@@ -52,11 +53,12 @@ async function editDepot(page, app, root) {
   await page.getByLabel('Walk speed (px/s)', { exact: true }).fill('185');
   await button(page, 'Use preset').click();
   await saveChanges(page);
+  await page.getByRole('button',{name:'Close settings',exact:true}).click();
 
   await selectRoom(page, 'Sorting Office');
   await workflow(page,"Build");
   await tab(page, 'Objects').click();
-  const properties = page.getByRole('complementary', {name:'Task properties', exact:true});
+  const properties = page.getByRole('complementary', {name:'Room inspector', exact:true});
   const field = name => properties.getByLabel(name, {exact:true});
   const selected = field('Selected object');
   await selected.selectOption('from-dispatch');
@@ -69,7 +71,7 @@ async function editDepot(page, app, root) {
   await review.getByRole('button', { name: 'Apply reference changes', exact: true }).click();
   await review.waitFor({ state: 'detached' });
   assert.equal(await selected.inputValue(), arrival);
-  if (!await field('x').isVisible()) await field('Precise placement').click();
+  if (!await field('x').isVisible()) await field('Placement').click();
   await field('x').fill('72');
   await saveChanges(page);
 
@@ -84,15 +86,17 @@ async function editDepot(page, app, root) {
   await button(page, 'Run checks').click();
   await page.getByText(/All \d+ checks passed/).waitFor();
 
-  await app.evaluate(({ dialog }, folder) => {
-    dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
+  await app.configure(async ({files, window}, folder) => {
+    files.open = async () => ({ canceled: false, filePaths: [folder] });
   }, root);
   await page.getByTitle('Project browser').click();
   await button(page, 'Open project').click();
+  await workflow(page,"Room");
   await page.getByLabel('Room canvas').waitFor();
   await settings(page, 'Movement');
   assert.equal(await page.getByLabel('Movement preset', { exact: true }).inputValue(), preset);
   assert.equal(await page.getByLabel('Walk speed (px/s)', { exact: true }).inputValue(), '185');
+  await page.getByRole('button',{name:'Close settings',exact:true}).click();
   await workflow(page,"Build");
   await tab(page, 'Objects').click();
   await selected.selectOption('to-sorting');
@@ -108,16 +112,15 @@ async function editDepot(page, app, root) {
 async function main() {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-depot-check-'));
   const env = { ...process.env };
-  delete env.ELECTRON_RUN_AS_NODE;
+
   if (!values.real) env.STUDIO_CODEX = path.join(work, 'offline.exe');
   const args = ['--user-data-dir=' + path.join(work, 'profile')];
-  if (values.dev) args.push(__dirname);
-  const app = await _electron.launch({ executablePath, env, args, timeout: 45000 });
+  const app = await launchDesktop({ executablePath, env, args, timeout: 45000 });
   let passed = false;
   try {
-    await app.evaluate(({ dialog }, work) => {
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [work] });
-      dialog.showSaveDialog = async () => ({ canceled: false, filePath: work + '/standalone' });
+    await app.configure(async ({files, window}, work) => {
+      files.open = async () => ({ canceled: false, filePaths: [work] });
+      files.save = async () => ({ canceled: false, filePath: path.join(work,'standalone') });
     }, work);
     const page = await app.firstWindow();
     const errors = [];
@@ -148,6 +151,7 @@ async function main() {
     let config = read(path.join(root, 'game.json'));
     assert.equal(config.starter, 'depot');
     assert.deepEqual(Object.keys(config.movementPresets.Depot).sort(), ['acceleration', 'braking', 'speed']);
+    await button(page,'Close settings').click();
     assert((await invoke(page, 'validate')).valid);
     await invoke(page, 'play', { level: 'sorting' });
     await invoke(page, 'stopPlay');

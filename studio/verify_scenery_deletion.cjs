@@ -2,23 +2,23 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { _electron } = require("playwright-core");
-const { animationAsset, tab, workflow } = require("./verify_navigation.cjs");
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
+const { animationAsset, tab, workflow, sidebarTab } = require("./verify_navigation.cjs");
 
 async function verify() {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "studio-scenery-deletion-"));
   const dev = process.argv[2] === "--dev";
-  const exe = dev ? require("electron") : path.resolve(process.argv[2] ||
-    path.join(__dirname, "../dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe"));
+  const exe = dev ? developmentExecutable() : path.resolve(process.argv[2] ||
+    path.join(__dirname, "../dist/Liquid-Windows-x64/Liquid.exe"));
   const env = { ...process.env };
-  delete env.ELECTRON_RUN_AS_NODE;
-  const app = await _electron.launch({
-    executablePath: exe, env, args: [...(dev ? [__dirname] : []), "--user-data-dir=" + path.join(work, "profile")],
+
+  const app = await launchDesktop({
+    executablePath: exe, env, args: ["--user-data-dir=" + path.join(work, "profile")],
   });
   let passed = false;
   try {
-    await app.evaluate(({ dialog }, parent) => {
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [parent] });
+    await app.configure(async ({files, window}, parent) => {
+      files.open = async () => ({ canceled: false, filePaths: [parent] });
     }, work);
     const page = await app.firstWindow();
     const button = name => page.getByRole("button", { name, exact: true });
@@ -49,6 +49,7 @@ async function verify() {
     assert(fs.existsSync(path.join(project, image)));
 
     await workflow(page, "Room");
+    await sidebarTab(page,"Files");
     const files = page.getByRole("region", {name:"Files & Sprites", exact:true});
     await files.getByRole("button", {name:image, exact:true}).click();
     await files.getByRole("button", {name:"Place", exact:true}).click();
@@ -57,6 +58,7 @@ async function verify() {
     await save();
     assert(!doc().world2d.entities.some(entity => entity.texture === image));
     const roomTree=page.getByRole("navigation",{name:"Room tree",exact:true});
+    await sidebarTab(page,"Hierarchy");
     if(!await roomTree.isVisible())await button("Show room tree").click();
     await roomTree.getByRole("button",{name:"Player",exact:true}).click();
     assert(await button("Delete sprite").isDisabled());
@@ -98,20 +100,18 @@ async function verify() {
     await page.getByLabel("Project name", { exact: true }).fill("Reference test");
     await button("Choose folder").click();
     await page.getByLabel("Adventure world map").waitFor();
-    await app.evaluate(({ BrowserWindow }) => {
-      const window = BrowserWindow.getAllWindows()[0];
-      if (window.isMaximized()) window.unmaximize();
-      window.setSize(1000, 720);
+    await app.configure(async ({files, window}) => {
+      await window.resize(1000, 720);
     });
     const tree = page.getByRole("navigation", { name:"World tree" });
-    await page.locator(".editor-dock-controls:visible").waitFor();
-    if (!await tree.isVisible()) await button("Tree & Files").click();
+    await sidebarTab(page,"Hierarchy");
     await tree.waitFor();
     await page.getByRole("navigation", { name: "World collections" })
       .getByRole("button", { name: /^Prefabs/ }).click();
-    if (!await tree.isVisible()) await button("Tree & Files").click();
+    if (!await tree.isVisible()) await sidebarTab(page,"Hierarchy");
     await button("Dispatcher").click();
     const inspector = page.getByRole("complementary", { name: "World inspector" });
+    if (!await inspector.isVisible()) await button("Toggle inspector").click();
     await inspector.getByText("Record options", { exact: true }).click();
     await inspector.getByRole("button", { name: "Remove", exact: true }).click();
     const prefabReview = page.getByRole("dialog", { name: "Remove Dispatcher?" });

@@ -1,1 +1,1 @@
-"""Project services and packaging for Liquidation Studio."""
+"""Project services and packaging for Liquid."""

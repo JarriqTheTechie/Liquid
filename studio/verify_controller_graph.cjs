@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const {_electron} = require("playwright-core");
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
 
 async function verify(exe) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(),"studio-motion-"));
@@ -21,13 +21,11 @@ async function verify(exe) {
   const read = () => JSON.parse(fs.readFileSync(file));
   const initial = read();
   const env = {...process.env};
-  delete env.ELECTRON_RUN_AS_NODE;
   let app;
   try {
     const args = ["--user-data-dir="+path.join(work,"profile")];
-    if(!exe)args.push(__dirname);
-    app = await _electron.launch({executablePath:exe||require("electron"),args,env});
-    await app.evaluate(({dialog},project)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[project]});},project);
+    app = await launchDesktop({executablePath:exe||developmentExecutable(),args,env});
+    await app.configure(async ({files, window},project)=>{files.open=async()=>({canceled:false,filePaths:[project]});},project);
     const page = await app.firstWindow(), errors=[];
     const watch = win=>{win.setDefaultTimeout(15000);win.on("pageerror",err=>{errors.push(err.message);console.error(err);});};
     watch(page);
@@ -58,7 +56,7 @@ async function verify(exe) {
     await button(page,"Raise transition priority").click();
     await button(page,"State Recover").click();await field(page,"State name").fill("recovery");
     await field(page,"State name").press("Enter");
-    const opened=app.waitForEvent("window",{timeout:15000});await button(page,"Pop out Animation").click();
+    const opened=app.nextWindow();await button(page,"Pop out Animation").click();
     const editor=await opened;watch(editor);
     await button(editor,"State recovery").waitFor();
     await workflow("Gameplay");
@@ -68,7 +66,7 @@ async function verify(exe) {
     await editor.locator(".animation-result").filter({hasText:"perform-dodge"}).waitFor();
     assert.equal(await field(editor,"Preview state").inputValue(),"dodge");
     assert.equal(await field(editor,"Pulse dodge").isChecked(),false);
-    const popped=app.waitForEvent("window",{timeout:15000});await button(editor,"Pop out Animation preview").click();
+    const popped=app.nextWindow();await button(editor,"Pop out Animation preview").click();
     const preview=await popped;watch(preview);
     await button(preview,"Play simulation").click();
     await editor.waitForFunction(()=>Number(document.querySelector(".simulation-readout small").textContent.split(" ").pop())>2);

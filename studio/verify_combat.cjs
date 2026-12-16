@@ -3,12 +3,12 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
-const { _electron } = require("playwright-core");
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
 const { tab, workflow, dragBy } = require("./verify_navigation.cjs");
 
 const dev = process.argv[2] === "--dev";
-const executable = dev ? require("electron") : process.argv[2] ? path.resolve(process.argv[2]) :
-  path.join(__dirname, "../dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe");
+const executable = dev ? developmentExecutable() : process.argv[2] ? path.resolve(process.argv[2]) :
+  path.join(__dirname, "../dist/Liquid-Windows-x64/Liquid.exe");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const field = (page, name) => page.getByLabel(name, { exact: true }).filter({visible:true});
 const invoke = (page, command, payload) =>
@@ -18,16 +18,16 @@ const read = file => JSON.parse(fs.readFileSync(file, "utf8"));
 async function main() {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "studio-combat-"));
   const env = { ...process.env, STUDIO_RULE_SAVE_DIR: path.join(work, "standalone-save") };
-  delete env.ELECTRON_RUN_AS_NODE;
-  const app = await _electron.launch({
-    executablePath: executable, env, args: [...(dev ? [__dirname] : []), "--user-data-dir=" + path.join(work, "profile")], timeout: 45000,
+
+  const app = await launchDesktop({
+    executablePath: executable, env, args: ["--user-data-dir=" + path.join(work, "profile")], timeout: 45000,
   });
   let passed = false;
   try {
-    await app.evaluate(({ dialog }, dir) => {
-      const path = process.mainModule.require("node:path");
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [dir] });
-      dialog.showSaveDialog = async () => ({ canceled: false, filePath: path.join(dir, "exported") });
+    await app.configure(async ({files, window}, dir) => {
+      const path = require("node:path");
+      files.open = async () => ({ canceled: false, filePaths: [dir] });
+      files.save = async () => ({ canceled: false, filePath: path.join(dir, "exported") });
     }, work);
     const page = await app.firstWindow();
     page.setDefaultTimeout(20000);
@@ -83,11 +83,12 @@ async function main() {
 
     await tab(page, "Sequences", "Gameplay purposes").click();
     await field(gameplay, "Sequence").selectOption("ivo-challenge");
+    await page.locator('button.gp-cue-block[data-kind="battle"]').click();
     const battleCue = page.getByRole("region", { name: "Cue 2" });
     assert.equal(await battleCue.getByLabel("Cue type", { exact: true }).inputValue(), "battle");
     await battleCue.getByLabel("Fight encounter", { exact: true }).selectOption(id);
     await button(page, "Save project").click();
-    await field(page, "Unsaved changes").waitFor({ state: "hidden" });
+    await page.getByTitle("Save project (Ctrl+S)",{exact:true}).waitFor();
     const story = read(path.join(root, "story.json"));
     assert.equal(story.conversations.mara.nodes.opening.choices[0].flag, flag);
     assert.equal(story.combat.encounters[id].lossFlag, flag);
@@ -104,11 +105,11 @@ async function main() {
     assert(await button(page,"Delete variable").isDisabled());
     await field(page,"Variable name").fill("Gate unlocked");
     await button(page,"Save project").click();
-    await field(page,"Unsaved changes").waitFor({state:"hidden"});
+    await page.getByTitle("Save project (Ctrl+S)",{exact:true}).waitFor();
     await button(page,"Project browser").click();
     await tab(page,"Open").click();
     await button(page,"Arena proof").click();
-    await field(page,"Room canvas").waitFor();
+    await button(page,"Project sidebar").waitFor();
     await workflow(page,"Gameplay");
     await tab(page,"Conversations","Gameplay purposes").click();
     await field(gameplay,"Conversation").selectOption("mara");

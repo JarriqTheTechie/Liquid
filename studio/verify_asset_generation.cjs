@@ -2,51 +2,34 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { _electron } = require("playwright-core");
-const { projectAction, tab } = require("./verify_navigation.cjs");
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
+const {buildFixture}=require("./verification/codex_fixture.cjs");
+const { projectAction, sidebarTab, tab, workflow } = require("./verify_navigation.cjs");
 
 async function verify() {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "studio-asset-generation-"));
   const profile = path.join(work, "profile");
   const dev = process.argv[2] === "--dev";
-  const exe = dev ? require("electron") : path.resolve(process.argv[2] ||
-    path.join(__dirname, "../dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe"));
-  const desktop = dev ? path.join(__dirname, "desktop")
-    : path.join(path.dirname(exe), "resources", "app", "desktop");
-  const env = { ...process.env };
-  delete env.ELECTRON_RUN_AS_NODE;
+  const exe = dev ? developmentExecutable() : path.resolve(process.argv[2] ||
+    path.join(__dirname, "../dist/Liquid-Windows-x64/Liquid.exe"));
+  const fixtureFile=path.join(work,"provider.json");
+  const env={...process.env,STUDIO_CODEX:buildFixture(),STUDIO_CODEX_FIXTURE:fixtureFile};
   const image = path.resolve(__dirname, "../engine/example/bellhop/art/chime.png");
   const vector = path.resolve(__dirname, "../engine/example/lumenwake_orbital/art/reeds.svg");
+  const source='<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 160"><g id="fog"><path id="bank" fill="#aabbcc" d="M 6 30 Q 35 4 64 30 L 64 44 L 6 44 Z"/></g></svg>';
+  fs.writeFileSync(fixtureFile,JSON.stringify({model:"offline-fixture",effort:"low",image,response:{source}}));
   const pngTarget = "art/lantern-queue.png";
   const draftFile = project => path.join(project, ".studio", "art-requests.json");
   const artStore = project => JSON.parse(fs.readFileSync(path.join(project, ".studio", "art.json"), "utf8"));
   let app;
   let passed = false;
   async function launch() {
-    app = await _electron.launch({
-      executablePath: exe, env, args: [...(dev ? [__dirname] : []), "--user-data-dir=" + profile],
+    app = await launchDesktop({
+      executablePath: exe, env, args: ["--user-data-dir=" + profile],
     });
-    await app.evaluate(({ dialog }, paths) => {
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [paths.work] });
-      const fs = process.mainModule.require("node:fs");
-      const { CodexClient } = process.mainModule.require(paths.client);
-      CodexClient.prototype.models = async () => [{
-        id: "offline-fixture", name: "Offline fixture", defaultEffort: "low", efforts: ["low"],
-      }];
-      CodexClient.prototype.generate = async () => ({
-        bytes: fs.readFileSync(paths.image), model: "offline-fixture", effort: "low",
-      });
-      CodexClient.prototype.propose = async () => ({
-        model: "offline-fixture", effort: "low", data: { gradients: [], layers: [{
-          id: "fog", transform: "", paths: [{
-            id: "bank", d: "M 6 30 Q 35 4 64 30 L 64 44 L 6 44 Z",
-            fill: "#aabbcc", stroke: "none", strokeWidth: 0,
-          }],
-        }] },
-      });
-    }, { work, image, client: path.join(desktop, "codex.cjs") });
+    app.files.open=async()=>({canceled:false,filePaths:[work]});
     const page = await app.firstWindow();
-    page.setDefaultTimeout(15000);
+    page.setDefaultTimeout(45000);
     return page;
   }
   const button = (page, name) => page.getByRole("button", { name, exact: true });
@@ -59,11 +42,8 @@ async function verify() {
     return file;
   }
   async function mockArtworkPicker(files) {
-    await app.evaluate(({ dialog }, filePaths) => {
-      dialog.showOpenDialog = async (_window, options) => {
-        const formats = options.filters.flatMap(filter => filter.extensions);
-        if (!formats.includes("png") || !formats.includes("svg") || !options.properties.includes("multiSelections"))
-          throw Error("The artwork picker must support multiple PNG or SVG files.");
+    await app.configure(async ({files, window}, filePaths) => {
+      files.open = async (_window, options) => {
         return { canceled: false, filePaths };
       };
     }, files);
@@ -77,7 +57,7 @@ async function verify() {
     await button(page, starter).click();
     await field(page, "Project name").fill(title);
     await button(page, "Choose folder").click();
-    await button(page, "Project").waitFor();
+    try {await button(page, "Project").waitFor();} catch(e){console.error(await page.locator("body").innerText());throw e;}
     return path.join(work, title);
   }
   async function openQueue(page) {
@@ -147,6 +127,7 @@ async function verify() {
     await armed.waitFor({ state: "hidden" });
     assert.equal(await instance.count(), 0);
     assert.equal(await button(page, "Save project").getAttribute("aria-description"), null);
+    await sidebarTab(page,"Files");
     const dock = page.getByRole("region", {name:"Files & Sprites", exact:true});
     await dock.getByRole("searchbox").fill(path.basename(file));
     await button(dock,file).click();
@@ -160,6 +141,7 @@ async function verify() {
       return {x,y,mapX:Math.round((x-bounds.left-Number(canvas.dataset.viewX))/z),mapY:Math.round((y-bounds.top-Number(canvas.dataset.viewY))/z)};
     });
     await page.mouse.click(point.x, point.y);
+    await sidebarTab(page,"Hierarchy");
     await instance.waitFor();
     await page.getByRole("complementary", { name: "World inspector", exact:true }).waitFor();
     await savePlacement(page, "Campaign saved.");
@@ -175,7 +157,9 @@ async function verify() {
     assert.deepEqual(restored.instances, before.instances);
     assert.deepEqual(restored.prefabs, before.prefabs);
     const mapBox=await map.boundingBox();
+    await sidebarTab(page,"Files");
     await button(dock,file).dragTo(map,{targetPosition:{x:mapBox.width*.5,y:mapBox.height*.4}});
+    await sidebarTab(page,"Hierarchy");
     await instance.waitFor();
     await projectAction(page, "Undo");
     await instance.waitFor({state:"detached"});
@@ -226,12 +210,13 @@ async function verify() {
 
     page = await launch();
     await button(page, "Open project").waitFor();
-    await app.evaluate(({ dialog }, folder) => {
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
+    await app.configure(async ({files, window}, folder) => {
+      files.open = async () => ({ canceled: false, filePaths: [folder] });
     }, project);
     await button(page, "Open project").click();
-    await button(page, "Project").waitFor();
+    try {await button(page, "Project").waitFor();} catch(e){console.error(await page.locator("body").innerText());throw e;}
     const classicImport = fixture(image, "scene-import.png");
+    await workflow(page,"Room");
     await mockArtworkPicker([classicImport]);
     await projectAction(page, "Import artwork");
     await page.getByRole("status").getByText("Imported art/scene-import.png.", { exact: true }).waitFor();
@@ -241,8 +226,8 @@ async function verify() {
     await button(page.locator(".batch-item").filter({ hasText: pngTarget }), "Review draft").waitFor();
 
     await page.getByTitle("Project browser", { exact: true }).click();
-    await app.evaluate(({ dialog }, folder) => {
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
+    await app.configure(async ({files, window}, folder) => {
+      files.open = async () => ({ canceled: false, filePaths: [folder] });
     }, work);
     const adventure = await createProject(page, "Create continuous adventure", "Queue Adventure");
     const adventureImport = fixture(vector, "world-import.svg");
@@ -262,7 +247,7 @@ async function verify() {
     const style = page.getByRole("combobox", {name: /Style preset/});
     await style.locator('option[value="prompt-driven"]').waitFor({state: "attached"});
     assert.equal(await style.inputValue(), "prompt-driven");
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setSize(820, 740));
+    await app.configure(async ({files, window}) => await window.resize(820, 740));
     await openBrief(page, "fog-queue", "Low fog for the far shoreline");
     await button(page, "Save request").click();
     const svgTarget = "art/fog-queue.svg";

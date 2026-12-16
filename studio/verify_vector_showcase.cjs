@@ -6,13 +6,13 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const {promisify} = require("node:util");
-const {_electron} = require("playwright-core");
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
 
 async function verify(exe, original) {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "orbital-studio-"));
   const project = path.join(work, "editable"), output = path.join(work, "export");
   const env = {...process.env, STUDIO_CODEX:path.join(work,"offline.exe")};
-  delete env.ELECTRON_RUN_AS_NODE;
+
   fs.cpSync(original, project, {recursive:true});
   const hood = "art/keeper-hood.svg", rig = "rigs/seedkeeper.json";
   const sourceRig = () => JSON.parse(fs.readFileSync(path.join(project,rig),"utf8"));
@@ -23,11 +23,10 @@ async function verify(exe, original) {
   let app;
   try {
     const args = ["--user-data-dir="+path.join(work,"profile")];
-    if (!exe) args.push(__dirname);
-    app = await _electron.launch({executablePath:exe || require("electron"),args,env});
-    await app.evaluate(({dialog},{project,output}) => {
-      dialog.showOpenDialog = async () => ({canceled:false,filePaths:[project]});
-      dialog.showSaveDialog = async () => ({canceled:false,filePath:output});
+    app = await launchDesktop({executablePath:exe || developmentExecutable(),args,env});
+    await app.configure(async ({files, window},{project,output}) => {
+      files.open = async () => ({canceled:false,filePaths:[project]});
+      files.save = async () => ({canceled:false,filePath:output});
     },{project,output});
     const page = await app.firstWindow(), errors = [];
     page.on("pageerror",e=>errors.push(e.message));
@@ -35,13 +34,13 @@ async function verify(exe, original) {
     const field = name => page.getByLabel(name,{exact:true});
     async function open(){
       await button("Open project").click();
-      await field("Room canvas").waitFor();
+      await page.getByRole("button",{name:"Project sidebar",exact:true}).waitFor();
       await page.waitForFunction(()=>document.querySelector("main").dataset.artProfile==="vector");
     }
     async function hoodLayer(){
       await workflow(page, "Art");
-      await page.getByRole("combobox",{name:/^Project artwork/}).selectOption(hood);
       await tab(page, "Adjust").click();
+      await page.getByRole("combobox",{name:"Project artwork",exact:true}).selectOption(hood);
       await page.getByRole("combobox",{name:/^SVG layer/}).selectOption({label:"hood-shell · path"});
     }
     await open();
@@ -78,8 +77,8 @@ async function verify(exe, original) {
     assert.equal(await field("Fill").inputValue(),"#ff00ff");
     await workflow(page, "Build");
     await projectAction(page,"Check & Export");
-    await page.getByRole("button",{name:"Export Windows game",exact:true}).click();
-    await page.getByRole("status").getByText(/Game exported/).waitFor({timeout:120000});
+    await page.getByRole("button",{name:"Export Windows game",exact:true}).click({timeout:120000});
+    await page.locator(".studio-status-text").filter({hasText:/Game exported/}).waitFor({timeout:120000});
     assert(fs.existsSync(path.join(output,"Launch.cmd")) && !fs.existsSync(path.join(output,"game",".studio")));
     const runtime=path.join(output,"runtime","python.exe"), cwd=path.join(output,"game");
     const shot=path.join(work,"edited-keeper.png"), run=promisify(execFile);

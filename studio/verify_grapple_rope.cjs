@@ -4,12 +4,12 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { parseArgs } = require("node:util");
-const { _electron } = require("playwright-core");
+const {launchDesktop} = require('./verification/desktop.cjs');
 const { tab, workflow } = require("./verify_navigation.cjs");
 
 const { values } = parseArgs({ options: { exe: { type: "string" } } });
 const executablePath = path.resolve(values.exe ??
-  path.join(__dirname, "../dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe"));
+  path.join(__dirname, "../dist/Liquid-Windows-x64/Liquid.exe"));
 const sandbox = path.join(__dirname, ".pack");
 const button = (scope, name) => scope.getByRole("button", { name, exact: true });
 const field = (scope, name) => scope.getByLabel(name, { exact: true });
@@ -38,13 +38,13 @@ async function checkRope() {
   const fixture = path.join(work, "custom-rope.svg");
   fs.writeFileSync(fixture, '<svg xmlns="http://www.w3.org/2000/svg" width="96" height="4"><rect width="96" height="4" fill="#c87836"/></svg>');
   const env = { ...process.env, STUDIO_CODEX: path.join(work, "offline.exe") };
-  delete env.ELECTRON_RUN_AS_NODE;
+
   let app, passed = false;
   try {
-    app = await _electron.launch({ executablePath, env, args: ["--user-data-dir=" + path.join(work, "profile")] });
-    await app.evaluate(({ BrowserWindow, dialog }, directory) => {
-      BrowserWindow.getAllWindows()[0].setSize(1440, 900);
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] });
+    app = await launchDesktop({ executablePath, env, args: ["--user-data-dir=" + path.join(work, "profile")] });
+    await app.configure(async ({files, window}, directory) => {
+      await window.resize(1440, 900);
+      files.open = async () => ({ canceled: false, filePaths: [directory] });
     }, work);
     const page = await app.firstWindow();
     page.setDefaultTimeout(18000);
@@ -55,7 +55,7 @@ async function checkRope() {
     await field(page, "Room canvas").waitFor();
     await workflow(page, "Gameplay");
     await tab(page, "Mechanics", "Gameplay purposes").click();
-    const picker = page.getByRole("region", { name: "Mechanics", exact: true });
+    const picker = page.locator(".rule-wide").filter({has:page.getByRole("searchbox",{name:"Find mechanics"})});
     await field(picker, "Find mechanics").fill("Grappling swing");
     await picker.locator(".rule-list").getByRole("button", { name: "Grappling swing" }).click();
 
@@ -71,8 +71,8 @@ async function checkRope() {
     assert.match(await field(generator, "Artwork prompt").inputValue(), /horizontal.*rope|rope.*horizontal/i);
     await button(generator, "Close").click();
 
-    await app.evaluate(({ dialog }, file) => {
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [file] });
+    await app.configure(async ({files, window}, file) => {
+      files.open = async () => ({ canceled: false, filePaths: [file] });
     }, fixture);
     await button(rope, "Import graphic").click();
     await rope.getByRole("img", { name: "Rope graphic preview", exact: true }).evaluate(image => image.decode());
@@ -81,11 +81,12 @@ async function checkRope() {
     await button(picker, "Apply mechanic").click();
     const grapple = await savedGrapple(page, project, "art/custom-rope.svg");
 
-    await app.evaluate(({ dialog }, directory) => {
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] });
+    await app.configure(async ({files, window}, directory) => {
+      files.open = async () => ({ canceled: false, filePaths: [directory] });
     }, project);
     await button(page, "Project browser").click();
     await button(page, "Open project").click();
+    await workflow(page,"Room");
     await field(page, "Room canvas").waitFor();
     const tree = page.getByRole("navigation", { name: "Room tree", exact: true });
     if (!await tree.isVisible()) await button(page, "Show room tree").click();

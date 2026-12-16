@@ -8,7 +8,7 @@ Build a reusable Python 2D and 3D engine in `engine/`, backed by SDL3 and our C 
 - [x] Layered sprites support atlas frames, culling and instanced drawing on Direct3D 12 and Vulkan. Run `python -m tests.verify_sprites` for pixel and draw-count checks.
 - [x] Box and circle queries, kinematic movement and sensor transitions run through the shared fixed-step loop. Format 13 persists authored placements and the Windows exporter discovers their textures.
 - [x] Format 14 adds orthogonal tile layers, one-way platforms and fixed-tick sprite clips. Run `python -m tests.verify_tiles` for chunk culling and GPU buffer reuse on Direct3D 12 and Vulkan.
-- [x] Liquidation Studio creates, edits, validates, playtests and exports the [two-level Bellhop campaign](example/bellhop/game.json).
+- [x] Liquid creates, edits, validates, playtests and exports the [two-level Bellhop campaign](example/bellhop/game.json).
 - [x] Reusable 2D character controllers report contacts and ride moving platforms. Studio can edit, share and activate platformer movement presets.
 - [x] The [top-down starter](example/depot/main.py) supports analog movement and linked rooms. Both starters validate destination arrivals and retain progress across room visits.
 - [x] Studio can generate and preview project ideas, room layouts, tile and object edits, doors, movement presets, animation clips and artwork. Accepted edits use native project files.

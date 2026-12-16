@@ -56,7 +56,7 @@ export function listenToDockWindows(attach: (win: Window) => () => void) {
 }
 function setupDocument(popup: Window, home: HTMLElement, title: string) {
   const doc = popup.document;
-  doc.title = title + " · Liquidation Studio";
+  doc.title = title + " · Liquid";
   const styles = Array.from(document.querySelectorAll<HTMLLinkElement | HTMLStyleElement>('link[rel="stylesheet"],style'));
   for (const node of styles) {
     const copy = node.cloneNode(true) as HTMLLinkElement | HTMLStyleElement;
@@ -76,6 +76,16 @@ function setupDocument(popup: Window, home: HTMLElement, title: string) {
   if (app) observer.observe(app, {attributes:true, attributeFilter:["class", "data-art-profile"]});
   doc.body.append(shell);
   return {shell, cleanup: () => observer.disconnect()};
+}
+
+async function awaitDockDocument(popup: Window) {
+  const until = performance.now() + 12000;
+  while (!popup.closed && performance.now() < until) {
+    // WebView2 returns an initial WindowProxy before attaching the native WebView.
+    try { if (popup.document.body?.hasAttribute("data-studio-dock")) return; } catch { /* Navigation in flight. */ }
+    await new Promise(resolve => setTimeout(resolve, 25));
+  }
+  throw Error("The detached panel could not connect to the editor.");
 }
 
 type Props = {
@@ -102,7 +112,7 @@ export function FloatingDock({id, title, children, active=true, className="", he
     function redock(preserve=false) {
       if (!popup) return;
       cleanup?.();
-      // Adopt the original DOM before asking Electron to destroy the child renderer.
+      // Return the live controls to their owner before closing the native window.
       inline.append(host);
       popup = null;
       detached.delete(id); changed();
@@ -116,8 +126,13 @@ export function FloatingDock({id, title, children, active=true, className="", he
       try {
         const name = await invoke<string | null>("prepareDock", {id, atPointer});
         if (disposed || version !== resetVersion || !name) return;
-        popup = window.open("about:blank", name);
+        const native = window.studio.nativeHost === "tauri";
+        popup = window.open(native ? new URL("./dock.html#" + name, location.href).href : "about:blank", name);
         if (!popup) throw Error("Studio could not open this panel.");
+        if (native) {
+          await awaitDockDocument(popup);
+          if (disposed || version !== resetVersion || !popup) {redock(); return;}
+        }
         const {shell, cleanup:stopAppearance} = setupDocument(popup, inline, latest.current.title);
         function shortcut(event: KeyboardEvent) {
           if (event.defaultPrevented || event.altKey || !(event.ctrlKey || event.metaKey)) return;
@@ -140,7 +155,7 @@ export function FloatingDock({id, title, children, active=true, className="", he
         await invoke("showDock", {id});
       } catch (cause) {
         redock();
-        if (!disposed) setError(cause instanceof Error ? cause.message : "Could not open panel.");
+        if (!disposed) setError(cause instanceof Error ? cause.message : String(cause));
       } finally {opening = false;}
     }
     open.current = pop;
@@ -174,7 +189,7 @@ export function FloatingDock({id, title, children, active=true, className="", he
     {createPortal(<>
       <div className="floating-dock-header" onPointerDown={startDrag} onPointerMove={moveDrag}
         onLostPointerCapture={() => {drag.current=null;}} onPointerUp={() => {drag.current=null;}}>
-        <div className="floating-dock-heading">{headerTitle ?? title}</div>
+        <div className="floating-dock-heading">{floating && <img className="brandmark" src="./brand/liquid.png" alt=""/>}{headerTitle ?? title}</div>
         <div className="floating-dock-actions">{actions}
           {window.studio && <button type="button" className="floating-dock-toggle" aria-label={(floating?"Dock back ":"Pop out ")+title}
             title={floating?"Dock back in Studio":"Pop out into a window"} onClick={() => floating ? dockFloating(id) : open.current()}>

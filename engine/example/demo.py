@@ -4,7 +4,7 @@ import engine
 
 
 def main() -> None:
-    engine.run(title="Liquidation Pending | Engine demo")
+    engine.run(title="Liquid | Engine demo")
 
 
 if __name__ == "__main__":

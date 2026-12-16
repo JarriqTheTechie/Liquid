@@ -4,7 +4,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { parseArgs } = require('node:util');
-const { _electron } = require('playwright-core');
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
+const {until} = require('./verification/tauri.cjs');
 const { workflow, projectAction } = require('./verify_navigation.cjs');
 const { values } = parseArgs({ options: { dev: { type: 'boolean' }, exe: { type: 'string' }, screenshots: { type: 'string' } } });
 const button = (page, name) => page.getByRole('button', { name, exact: true });
@@ -58,8 +59,8 @@ async function checkText(page, selectors) {
 async function chooseTheme(app, page, mode) {
   const dialog = page.getByRole('dialog', { name: 'Appearance', exact: true });
   await dialog.getByRole('radio', { name: mode, exact: true }).check();
-  await page.waitForFunction(async source => (await window.studio.invoke('getAppearance')).mode === source, mode.toLowerCase());
-  const expected = await app.evaluate(({ nativeTheme }) => nativeTheme.shouldUseDarkColors ? 'dark' : 'light');
+  await until(async () => (await page.evaluate(() => window.studio.invoke('getAppearance'))).mode === mode.toLowerCase(), 'The native theme preference did not change to ' + mode);
+  const expected = await page.evaluate(async()=>(await window.studio.invoke('getAppearance')).resolved);
   if (mode !== 'System') assert.equal(expected, mode.toLowerCase());
   await page.waitForFunction(mode => document.documentElement.dataset.theme === mode && getComputedStyle(document.documentElement).colorScheme === mode, expected);
   await checkText(page, '.appearance-dialog h2,.appearance-dialog legend,.appearance-choices label,.appearance-dialog p');
@@ -71,17 +72,16 @@ async function verify() {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-theme-'));
   const profile = path.join(root, 'profile');
   const env = { ...process.env, STUDIO_CODEX: path.join(root, 'offline.exe') };
-  delete env.ELECTRON_RUN_AS_NODE;
-  const executablePath = values.dev ? require('electron') : path.resolve(values.exe ?? path.join(__dirname, '../dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe'));
+
+  const executablePath = values.dev ? developmentExecutable() : path.resolve(values.exe ?? path.join(__dirname, '../dist/Liquid-Windows-x64/Liquid.exe'));
   const args = ['--user-data-dir=' + profile];
-  if (values.dev) args.push(__dirname);
   const errors = [];
   let app;
   async function launch() {
-    app = await _electron.launch({ executablePath, args, env });
+    app = await launchDesktop({ executablePath, args, env });
     const page = await app.firstWindow();
     page.on('pageerror', error => errors.push(error.message));
-    await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].setContentSize(1320, 790));
+    await app.configure(async ({files, window}) => await window.resizeContent(1320, 790));
     await button(page, 'Open project').waitFor();
     return page;
   }
@@ -92,32 +92,32 @@ async function verify() {
   }
   try {
     let page = await launch();
-    assert.equal(await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource), 'system');
+    assert.equal(await page.evaluate(async()=>(await window.studio.invoke('getAppearance')).mode), 'system');
     for (const mode of ['Dark', 'Light']) {
       await button(page, 'Appearance').click();
       await chooseTheme(app, page, mode);
-      await page.getByRole('heading', { name: 'Create your first game' }).waitFor();
-      await checkTypeface(page, ['.library-heading h1', '.first-project h2', '.library-heading > button']);
+      await page.getByRole('region',{name:'Start a project'}).waitFor();
+      await checkTypeface(page, ['.library-heading h1', '.first-project-action strong', '.library-heading > button']);
       await checkText(page, '.home h1,.home h2,.home p,.home .primary,.appbar button');
       await shot(page, 'browser-' + mode.toLowerCase());
     }
     await app.close(); app = null;
     page = await launch();
     await page.waitForFunction(() => document.documentElement.dataset.theme === 'light');
-    assert.equal(await app.evaluate(({ nativeTheme }) => nativeTheme.themeSource), 'light');
+    assert.equal(await page.evaluate(async()=>(await window.studio.invoke('getAppearance')).mode), 'light');
     for (const [format, source] of [['classic', '../engine/example/bellhop'], ['adventure', '../proj']]) {
       const copy = path.join(root, format);
       fs.cpSync(path.resolve(__dirname, source), copy, { recursive: true });
-      await app.evaluate(({ dialog }, copy) => { dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [copy] }); }, copy);
+      await app.configure(async ({files, window}, copy) => { files.open = async () => ({ canceled: false, filePaths: [copy] }); }, copy);
       await button(page, 'Open project').click();
       await page.locator('.workflow-shell').waitFor();
-      await checkTypeface(page, ['.wf-save', '.wf-wide-nav button']);
+      await checkTypeface(page, ['.wf-surface-name', '.studio-workspace-list button']);
       for (const mode of ['Light', 'Dark']) {
         await projectAction(page, 'Appearance');
         await chooseTheme(app, page, mode);
         for (const flow of [format === 'classic' ? 'Room' : 'World', 'Gameplay', 'Art', 'Animation', 'Playtest']) {
           await workflow(page, flow);
-          await checkText(page, '.workflow-shell button,.wf-purpose-tabs [role=tab],.task-disclosure > summary,.art-submit .primary');
+          await checkText(page, '.workflow-shell button,.studio-workspace-list button,.wf-purpose-tabs [role=tab],.task-disclosure > summary,.art-submit .primary');
           if (values.screenshots && (flow === 'Room' || flow === 'World')) {
             if (format === 'classic') await page.getByLabel('Room canvas', { exact: true }).waitFor();
             await shot(page, format + '-' + mode.toLowerCase());
@@ -137,9 +137,9 @@ async function verify() {
     }
     await button(page, 'Appearance').click();
     await chooseTheme(app, page, 'System');
-    const other = await app.evaluate(({ nativeTheme }) => nativeTheme.shouldUseDarkColors ? 'light' : 'dark');
-    // Simulate a native preference notification independently of the renderer controls.
-    await app.evaluate(({ nativeTheme }, next) => { nativeTheme.themeSource = next; }, other);
+    const other = await page.evaluate(()=>document.documentElement.dataset.theme==='dark'?'light':'dark');
+    // Change the native theme through the bridge and observe the event in the renderer.
+    await page.evaluate(mode=>window.studio.invoke('setAppearance',{mode}),other);
     await page.waitForFunction(mode => document.documentElement.dataset.theme === mode, other);
     assert.deepEqual(errors, []);
     console.log('Verified bundled Inter, Light and Dark themes, restart persistence, keyboard access and text contrast in both project formats.');

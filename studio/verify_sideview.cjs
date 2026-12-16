@@ -4,13 +4,13 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const { spawnSync } = require("node:child_process");
-const { _electron } = require("playwright-core");
+const {launchDesktop} = require('./verification/desktop.cjs');
 const { tab, workflow } = require("./verify_navigation.cjs");
 
 const executable = process.argv.slice(2).find(arg => arg !== "--real");
 const real = process.argv.includes("--real");
 const executablePath = executable ? path.resolve(executable) :
-  path.join(__dirname, "../dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe");
+  path.join(__dirname, "../dist/Liquid-Windows-x64/Liquid.exe");
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const invoke = (page, command, payload) =>
   page.evaluate(([cmd, data]) => window.studio.invoke(cmd, data), [command, payload]);
@@ -66,22 +66,20 @@ assert game.presentation["platform"]["lights"]["pier-lamp"] == .87
 async function main() {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "studio-sideview-check-"));
   const env = { ...process.env };
-  delete env.ELECTRON_RUN_AS_NODE;
-  const app = await _electron.launch({
+  if (!real) {
+    env.STUDIO_CODEX = require('./verification/codex_fixture.cjs').buildFixture();
+    env.STUDIO_CODEX_FIXTURE = path.join(work,'codex-fixture.json');
+    fs.writeFileSync(env.STUDIO_CODEX_FIXTURE,JSON.stringify({story:[drafted]}));
+  }
+  const app = await launchDesktop({
     executablePath, env, args: ["--user-data-dir=" + path.join(work, "profile")], timeout: 45000,
   });
   let passed = false;
   try {
-    await app.evaluate(({ app: desktop, dialog }, [folder, replacement, mock]) => {
-      const require = process.mainModule.require.bind(process.mainModule);
-      const path = require("node:path");
-      if (mock) {
-        const { CodexClient } = require(path.join(desktop.getAppPath(), "desktop", "codex.cjs"));
-        CodexClient.prototype.propose = async () => ({ data: { text: [replacement] } });
-      }
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
-      dialog.showSaveDialog = async () => ({ canceled: false, filePath: path.join(folder, "exported") });
-    }, [work, drafted, !real]);
+    await app.configure(({files},folder) => {
+      files.open = async () => ({ canceled: false, filePaths: [folder] });
+      files.save = async () => ({ canceled: false, filePath: path.join(folder, "exported") });
+    }, work);
     const page = await app.firstWindow();
     page.setDefaultTimeout(20000);
     const errors = [];
@@ -126,7 +124,8 @@ async function main() {
     await button(page, "Redo").click();
     assert.equal(await dialogue.inputValue(), replacement);
     await button(page, "Save project").click();
-    await page.getByLabel("Unsaved changes", { exact: true }).waitFor({ state: "hidden" });
+    await require("./verification/tauri.cjs").until(
+      ()=>read(storyPath).rooms.platform.lighting.ambient.intensity===0.71,"The edited lighting was not saved");
     const edited = read(storyPath);
     assert.equal(edited.rooms.platform.lighting.ambient.intensity, 0.71);
     assert.equal(edited.rooms.platform.weather.density, 0.32);

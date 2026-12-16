@@ -409,8 +409,12 @@ def run(command: str, root: Path, args: list[str], body: dict[str, Any] | None =
             element.set("height", str(vector.height))
             if not element.tag.startswith("{"):
                 element.set("xmlns", "http://www.w3.org/2000/svg")
-            result.append({"width": vector.width, "height": vector.height,
-                           "preview": ET.tostring(element, encoding="unicode")})
+            entry = {"width": vector.width, "height": vector.height,
+                     "preview": ET.tostring(element, encoding="unicode")}
+            if row.get("raster"):
+                from base64 import b64encode
+                entry["rgba"] = b64encode(vector.rgba()).decode("ascii")
+            result.append(entry)
         return result
     if command == "starters":
         return starter_catalog(include_empty="--include-empty" in args)

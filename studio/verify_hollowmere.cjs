@@ -3,12 +3,12 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const {_electron} = require('playwright-core');
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
 const {projectAction, tab} = require('./verify_navigation.cjs');
 
 const dev = process.argv[2] === '--dev';
-const executablePath = dev ? require('electron') : path.resolve(process.argv[2] ??
-  path.join(__dirname, '../dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe'));
+const executablePath = dev ? developmentExecutable() : path.resolve(process.argv[2] ??
+  path.join(__dirname, '../dist/Liquid-Windows-x64/Liquid.exe'));
 const games = [
   ['hollowmere-lantern-post', 'The Lantern Post', 'bellhop', 1],
   ['hollowmere-underbriar', 'Underbriar', 'sideview', 2],
@@ -23,22 +23,22 @@ async function verify() {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-hollowmere-'));
   const userData = path.join(work, 'profile');
   const env = {...process.env, STUDIO_CODEX: path.join(work, 'offline.exe')};
-  delete env.ELECTRON_RUN_AS_NODE;
-  const app = await _electron.launch({
+
+  const app = await launchDesktop({
     executablePath,
-    args: [...(dev ? [__dirname] : []), '--user-data-dir=' + userData],
+    args: ['--user-data-dir=' + userData],
     env,
   });
   let passed = false;
   try {
-    await app.evaluate(({dialog, BrowserWindow}, folder) => {
-      BrowserWindow.getAllWindows()[0].setSize(1460, 940);
-      dialog.showOpenDialog = async () => ({canceled: false, filePaths: [folder]});
+    await app.configure(async ({files, window}, folder) => {
+      await window.resize(1460, 940);
+      files.open = async () => ({canceled: false, filePaths: [folder]});
     }, work);
     const page = await app.firstWindow();
     page.setDefaultTimeout(20000);
     const errors = [];
-    page.on('pageerror', error => errors.push(error.message));
+    page.on('pageerror', error => {errors.push(error.message);console.error(error.stack||error.message);});
     const tutorial = page.getByRole('region', {name: 'Build tutorial', exact: true});
     const newTab = tab(page, 'New');
     const openTab = tab(page, 'Open');
@@ -106,13 +106,13 @@ async function verify() {
           assert.equal(await tutorial.getByRole('progressbar').getAttribute('value'), '1');
         }
         if (identity === 'hollowmere-ledger' && mode === 'blank') {
-          await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].setSize(900, 760));
+          await app.configure(async ({files, window}) => await window.resize(900, 760));
           await tutorial.waitFor({state: 'visible'});
           await button(tutorial, 'Close build tutorial').click();
           assert.equal(await tutorial.count(), 0);
           await projectAction(page, 'Build tutorial');
           assert.equal(await lesson.inputValue(), '1');
-          await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].setSize(1460, 940));
+          await app.configure(async ({files, window}) => await window.resize(1460, 940));
         }
         await closeProject();
       }

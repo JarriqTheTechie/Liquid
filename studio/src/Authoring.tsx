@@ -243,11 +243,11 @@ export function Authoring(p: Props) {
     !!progress.receivedChars && progress.receivedChars.toLocaleString() + " characters received",
   ].filter(Boolean).join(" · ");
   return (
-    <div className="modal-back author-back">
+    <div className={"modal-back author-back"+(idea?"":" context-author")}>
       <section
         role="dialog"
-        aria-modal="true"
-        aria-label={idea ? "Create from idea" : "AI authoring"}
+        aria-modal={idea}
+        aria-label={idea ? "Create from idea" : "Ask Studio"}
         className="modal author-modal"
       >
         <div className="author-heading">

@@ -54,9 +54,10 @@
 .pose-track {display:grid; grid-template-columns:minmax(65px,22%) minmax(70px,1fr); align-items:center; gap:7px;}
 .pose-track .bone-name {justify-content:flex-start; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:left; border:0; background:transparent; font-size:11px; padding:3px;}
 .pose-track .bone-name[aria-pressed=true] {color:var(--teal); background:var(--selected);}
-.pose-track-keys {margin:0 5px; position:relative; height:23px; background:linear-gradient(to bottom,transparent 48%,var(--line) 48% 54%,transparent 54%);}
-.pose-track-keys .pose-key {position:absolute; top:50%; transform:translate(-50%,-50%) rotate(45deg); padding:0; min-width:0; min-height:0; width:11px; height:11px; background:var(--muted); border-radius:2px; border:1px solid var(--panel);}
-.pose-track-keys .pose-key[aria-pressed=true] {background:var(--teal);}
+.pose-track-keys {margin:0 10px; position:relative; height:23px; background:linear-gradient(to bottom,transparent 48%,var(--line) 48% 54%,transparent 54%);}
+.pose-track-keys .pose-key {position:absolute; top:0; transform:translateX(-50%); padding:0; min-width:0; min-height:0; width:20px; height:23px; display:grid; place-items:center; border:0; background:transparent;}
+.pose-track-keys .pose-key::after {content:"";width:9px;height:9px;transform:rotate(45deg);background:var(--muted);border-radius:1px;pointer-events:none;}
+.pose-track-keys .pose-key[aria-pressed=true]::after {background:var(--teal);}
 .clip-inspector-pane p {overflow-wrap:anywhere;}
 .clip-workbench .task-disclosure > summary {font-size: 12px;}
 @container clipbench (max-width: 700px) {

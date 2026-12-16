@@ -7,6 +7,7 @@ import type {
   GameUiDocument,
 } from "./gameUiData";
 import { Icon } from "./Icon";
+import {WorkspaceInspector} from "./WorkspaceInspector";
 import "./audio-workspace.css";
 
 export type AudioWorkspaceProps = {
@@ -379,14 +380,10 @@ export function AudioWorkspace({
     <div className="audio-workspace" aria-label="Audio and Soundscape Studio">
       <div className="audio-workspace-inner">
         {/* Card 1: Master Mixer & Import Header Card */}
-        <section className="audio-card audio-mixer-card" aria-labelledby="audio-mixer-heading">
+        <WorkspaceInspector scope="audio"><section className="audio-card audio-mixer-card" aria-labelledby="audio-mixer-heading">
           <div className="audio-card-head">
             <div className="audio-card-title-group">
-              <span className="audio-eyebrow">Master Mixer</span>
-              <h2 id="audio-mixer-heading">Audio &amp; Soundscape</h2>
-              <p className="audio-card-sub">
-                Balance global music and sound effect buses, import WAV assets, and assign room soundscapes.
-              </p>
+              <h2 id="audio-mixer-heading">Mixer</h2>
             </div>
             <div className="audio-header-actions">
               {playingId && (
@@ -465,7 +462,7 @@ export function AudioWorkspace({
               {playbackError}
             </p>
           )}
-        </section>
+        </section></WorkspaceInspector>
 
         {/* Card 2: Room Soundscapes Card */}
         <section className="audio-card audio-rooms-card" aria-labelledby="audio-rooms-heading">

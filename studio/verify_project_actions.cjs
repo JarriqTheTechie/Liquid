@@ -5,12 +5,12 @@ const os = require("node:os");
 const path = require("node:path");
 const {parseArgs} = require("node:util");
 const {setTimeout:delay} = require("node:timers/promises");
-const {_electron} = require("playwright-core");
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
 const {settings, tab, workflow} = require("./verify_navigation.cjs");
 
 const {values} = parseArgs({options:{dev:{type:"boolean"},exe:{type:"string"}}});
 const repo = path.resolve(__dirname,"..");
-const executable = values.dev ? require("electron") : path.resolve(values.exe || path.join(repo,"dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe"));
+const executable = values.dev ? developmentExecutable() : path.resolve(values.exe || path.join(repo,"dist/Liquid-Windows-x64/Liquid.exe"));
 const templates = values.dev ? path.join(repo,"engine/example") : path.join(path.dirname(executable),"resources/templates");
 const id = "project.parry";
 const expected = {keys:["C"],mouse:["RIGHT"],gamepad:["WEST"],axis:{source:"rightX",direction:-1,deadzone:.35}};
@@ -19,8 +19,8 @@ const button = (scope,name)=>scope.getByRole("button",{name,exact:true});
 async function verify() {
   const scratch = fs.mkdtempSync(path.join(os.tmpdir(),"studio-project-actions-"));
   const env = {...process.env};
-  delete env.ELECTRON_RUN_AS_NODE;
-  const app = await _electron.launch({executablePath:executable,env,args:["--user-data-dir="+path.join(scratch,"profile"),...(values.dev?[__dirname]:[])]});
+
+  const app = await launchDesktop({executablePath:executable,env,args:["--user-data-dir="+path.join(scratch,"profile")]});
   let passed = false;
   try {
     const page = await app.firstWindow();
@@ -31,9 +31,9 @@ async function verify() {
     for(const starter of ["depot","adventure"]) {
       const root = path.join(scratch,starter);
       fs.cpSync(path.join(templates,starter),root,{recursive:true});
-      await app.evaluate(({BrowserWindow,dialog},folder)=>{
-        BrowserWindow.getAllWindows()[0].setContentSize(1450,900);
-        dialog.showOpenDialog = async()=>({canceled:false,filePaths:[folder]});
+      await app.configure(async ({files, window},folder)=>{
+        await window.resizeContent(1450,900);
+        files.open = async()=>({canceled:false,filePaths:[folder]});
       },root);
       const controls = async()=>{
         await button(page,"Open project").click();

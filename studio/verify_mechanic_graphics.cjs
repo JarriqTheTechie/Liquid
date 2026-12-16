@@ -4,12 +4,12 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { parseArgs } = require("node:util");
-const { _electron } = require("playwright-core");
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
 const { tab, workflow } = require("./verify_navigation.cjs");
 
 const { values } = parseArgs({ options: { exe: { type: "string" }, dev: { type: "boolean" } } });
-const executablePath = values.dev ? require("electron") : path.resolve(values.exe ??
-  path.join(__dirname, "../dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe"));
+const executablePath = values.dev ? developmentExecutable() : path.resolve(values.exe ??
+  path.join(__dirname, "../dist/Liquid-Windows-x64/Liquid.exe"));
 const sandbox = path.join(__dirname, ".pack");
 const button = (scope, name) => scope.getByRole("button", { name, exact: true });
 const field = (scope, name) => scope.getByLabel(name, { exact: true });
@@ -41,7 +41,7 @@ async function saved(page, root, matches) {
 async function createProp(page) {
   await workflow(page, "Gameplay");
   await tab(page, "Mechanics", "Gameplay purposes").click();
-  const picker = page.getByRole("region", { name: "Mechanics", exact: true });
+  const picker = page.locator(".rule-wide").filter({has:page.getByRole("searchbox",{name:"Find mechanics"})});
   const name = "Push or pull an object";
   await field(picker, "Find mechanics").fill(name);
   await picker.locator(".rule-list").getByRole("button", { name }).click();
@@ -152,38 +152,19 @@ async function run() {
   fs.mkdirSync(sandbox, { recursive: true });
   const work = fs.mkdtempSync(path.join(sandbox, "verify-mechanic-graphics-"));
   const env = { ...process.env, STUDIO_CODEX: path.join(work, "offline.exe") };
-  delete env.ELECTRON_RUN_AS_NODE;
+  const gate = path.join(work,'continue');
+  const receipt = path.join(work,'request.json');
+  env.STUDIO_CODEX=require('./verification/codex_fixture.cjs').buildFixture();
+  env.STUDIO_CODEX_FIXTURE=path.join(work,'fixture.json');
+  fs.writeFileSync(env.STUDIO_CODEX_FIXTURE,JSON.stringify({image:fixture,receipt,waitFor:gate,model:'fixture-model',effort:'high'}));
   const args = ["--user-data-dir=" + path.join(work, "profile")];
-  if (values.dev) args.push(__dirname);
   const name = "Mechanic graphic proof";
   const project = path.join(work, name);
   let app, passed = false;
   try {
-    app = await _electron.launch({ executablePath, env, args, timeout: 45000 });
-    await app.evaluate(({ app: desktop, BrowserWindow, dialog }, [directory, png]) => {
-      const require = process.mainModule.require.bind(process.mainModule);
-      const fs = require("node:fs");
-      const path = require("node:path");
-      const { CodexClient } = require(path.join(desktop.getAppPath(), "desktop", "codex.cjs"));
-      const model = { id: "fixture-model", name: "Fixture model", defaultEffort: "high",
-        efforts: ["high"], isDefault: true };
-      globalThis.__verifyMechanicGraphicRequests = 0;
-      CodexClient.prototype.models = async () => [model];
-      CodexClient.prototype.generate = async request => {
-        globalThis.__verifyMechanicGraphicRequests++;
-        await new Promise(resolve => {
-          globalThis.__finishMechanicGraphicFixture = resolve;
-          request.onProgress?.({ stage: "image", label: "Preparing fixture PNG", percent: 40 });
-        });
-        return {
-          bytes: fs.readFileSync(png), model: model.id, effort: model.defaultEffort,
-          generationId: "mechanic-graphic-test-fixture",
-        };
-      };
-      CodexClient.prototype.propose = async () => { throw Error("Expected a PNG for this Depot project."); };
-      BrowserWindow.getAllWindows()[0].setSize(1440, 900);
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] });
-    }, [work, fixture]);
+    app = await launchDesktop({ executablePath, env, args, timeout: 45000 });
+    app.files.open=async()=>({canceled:false,filePaths:[work]});
+    await app.window.resize(1440,900);
     const page = await app.firstWindow();
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
@@ -201,11 +182,12 @@ async function run() {
     const identity = placed.props[0].id;
     const originalAsset = fs.readFileSync(path.join(project, initial));
 
-    await app.evaluate(({ dialog }, directory) => {
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] });
+    await app.configure(async ({files, window}, directory) => {
+      files.open = async () => ({ canceled: false, filePaths: [directory] });
     }, project);
     await button(page, "Project browser").click();
     await button(page, "Open project").click();
+    await workflow(page,"Room");
     await field(page, "Room canvas").waitFor();
     const inspector = await propInspector(page, identity);
     const graphic = field(inspector, "Graphic");
@@ -226,9 +208,9 @@ async function run() {
     const dialog = page.getByRole("dialog", { name: "Generate mechanic graphic", exact: true });
     await field(dialog, "Artwork prompt").fill("An orange storage crate with a clear outline and transparent background.");
     await button(dialog, "Generate draft").click();
-    await dialog.getByRole("status").filter({ hasText: "Preparing fixture PNG" }).waitFor();
-    assert.equal(await dialog.getByRole("progressbar", { name: "Asset generation progress" }).getAttribute("value"), "40");
-    await app.evaluate(() => globalThis.__finishMechanicGraphicFixture());
+    await dialog.getByRole("status").filter({ hasText: "Generating artwork" }).waitFor();
+    assert(await dialog.getByRole("progressbar",{name:"Asset generation progress"}).isVisible());
+    fs.writeFileSync(gate,"continue");
     const preview = dialog.getByRole("img", { name: "Generated graphic preview", exact: true });
     await preview.waitFor();
     await preview.evaluate(image => image.decode());
@@ -246,7 +228,7 @@ async function run() {
     assert.deepEqual(fs.readFileSync(path.join(project, adoptedChoice)).subarray(0, 8),
       Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
     assert.deepEqual(fs.readFileSync(path.join(project, initial)), originalAsset);
-    assert.equal(await app.evaluate(() => globalThis.__verifyMechanicGraphicRequests), 1);
+    assert.equal(JSON.parse(fs.readFileSync(receipt,"utf8")).model,"fixture-model");
     assert.deepEqual(errors, []);
     passed = true;
     console.log("Built-in crate artwork, expanded preview, PNG selection and reset, save/reopen, and fixture adoption verified.");

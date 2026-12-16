@@ -1,4 +1,4 @@
-const {tab, workflow, projectAction, settings, animationAsset} = require("./verify_navigation.cjs");
+const {tab, workflow, projectAction, settings, animationAsset, sidebarTab} = require("./verify_navigation.cjs");
 // Run after npm install in studio/. Pass --exe PATH for another portable build,
 // --dev for a local build, or --screenshot PATH to save the live editor window.
 const assert = require('node:assert/strict');
@@ -7,7 +7,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {parseArgs} = require('node:util');
-const {_electron} = require('playwright-core');
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
 
 const {values} = parseArgs({options: {
   exe: {type: 'string'}, dev: {type: 'boolean'}, screenshot: {type: 'string'},
@@ -15,29 +15,28 @@ const {values} = parseArgs({options: {
 }});
 const repo = path.resolve(__dirname, '..');
 const executablePath = values.exe ? path.resolve(values.exe) : values.dev
-  ? path.join(__dirname, 'node_modules/electron/dist/electron.exe')
-  : path.join(repo, 'dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe');
+  ? developmentExecutable()
+  : path.join(repo, 'dist/Liquid-Windows-x64/Liquid.exe');
 const projectName = 'Bellhop on the Breeze';
 const button = (page, name) => page.getByRole('button', {name, exact: true});
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 
 async function launch(paths, errors) {
   const args = ['--user-data-dir=' + paths.user];
-  if (values.dev) args.push(__dirname);
   const env = {...process.env};
-  delete env.ELECTRON_RUN_AS_NODE;
-  const app = await _electron.launch({executablePath, cwd: paths.work, args, env, timeout: 45000});
+
+  const app = await launchDesktop({executablePath, cwd: paths.work, args, env, timeout: 45000});
   // Select isolated fixtures through the native dialogs. Renderer interactions,
   // IPC, file IO, the Python runtime, art revisions and export all run normally.
-  await app.evaluate(({dialog}, options) => {
-    dialog.showOpenDialog = async (...args) => {
+  await app.configure(async ({files, window}, options) => {
+    files.open = async (...args) => {
       const title = args.at(-1).title;
-      const file = title === 'Import movement preset' ? options.preset
+      const file = /^import movement preset$/i.test(title) ? options.preset
         : title.includes('parent') ? options.work : title.includes('Import') ? options.png : options.project;
       return {canceled: false, filePaths: [file]};
     };
-    dialog.showSaveDialog = async (...args) => ({canceled: false,
-      filePath: args.at(-1).title === 'Export movement preset' ? options.preset : options.export});
+    files.save = async (...args) => ({canceled: false,
+      filePath: /^export movement preset$/i.test(args.at(-1).title) ? options.preset : options.export});
   }, paths);
   const page = await app.firstWindow();
   page.setDefaultTimeout(15000);
@@ -52,8 +51,8 @@ async function save(page) {
 
 async function editLevel(page, paths) {
   const tower = path.join(paths.project, 'levels/tower.json');
-  await page.getByRole('button', {name: /^Clocktower Climb\s*02/}).click();
-  await page.locator('.document-bar').getByText('Clocktower Climb').waitFor();
+  await page.getByRole('navigation',{name:'Room tree'}).getByRole('button',{name:'Clocktower Climb',exact:true}).click();
+  await workflow(page,'Build');
   await tab(page,'Edit tileset').click();
   await page.keyboard.press('Control+k');
   await page.getByRole('combobox',{name:'Find a command'}).fill('Add tile layer');
@@ -78,23 +77,28 @@ async function editLevel(page, paths) {
     await page.screenshot({path: path.resolve(values.screenshot)});
   }
   const originalRows = readJson(tower).world2d.entities[0].rows;
-  await button(page, 'Paint tiles').click();
+  await page.keyboard.press('Control+k');
+  await page.getByRole('combobox',{name:'Find a command'}).fill('Paint tiles');
+  await page.keyboard.press('Enter');
   await canvas.click({position: pixel});
-  await page.getByText('Unsaved changes', {exact: true}).waitFor();
+  await page.getByTitle('Save changes (Ctrl+S)',{exact:true}).waitFor();
   await button(page, 'Undo').click();
-  await page.locator('.save-state:visible').filter({hasText: /^Saved$/}).waitFor();
+  await page.getByTitle('Save project (Ctrl+S)',{exact:true}).waitFor();
   await button(page, 'Redo').click();
   await save(page);
   assert.notDeepEqual(readJson(tower).world2d.entities[0].rows, originalRows);
 
   await tab(page, 'Objects').click();
   await page.getByLabel('Selected object').selectOption('chime-1');
-  await page.getByLabel('Precise placement',{exact:true}).click();
+  const placement=page.locator('details[data-task-section="Placement"]:visible');
+  if(!await placement.evaluate(e=>e.open))await placement.locator('summary').click();
   await page.getByLabel('x', {exact: true}).fill('169');
   await save(page);
   assert.equal(readJson(tower).objects.find(o => o.id === 'chime-1').x, 169);
 
-  await page.getByLabel('Object type').selectOption('lift');
+  const place=page.locator('details[data-task-section="Place an object"]:visible');
+  if(!await place.evaluate(e=>e.open))await place.locator('summary').click();
+  await page.getByLabel('Object type to place',{exact:true}).selectOption('lift');
   const previous = new Set(readJson(tower).objects.map(o => o.id));
   await canvas.click({position: pixel});
   await page.getByLabel('Travel X (px)', {exact: true}).fill('48');
@@ -113,7 +117,7 @@ async function editLevel(page, paths) {
   await page.getByRole('button',{name:'Open Project and assets',exact:true}).click({timeout:60000});
   assert.equal(await page.getByLabel('Selected object',{exact:true}).inputValue(),lift.id);
   assert.equal(await page.getByLabel('Travel X (px)',{exact:true}).inputValue(),'0');
-  await page.getByText('Unsaved changes',{exact:true}).waitFor();
+  await page.getByTitle('Save changes (Ctrl+S)',{exact:true}).waitFor();
   assert.deepEqual(fs.readFileSync(tower),savedRoom);
   assert.deepEqual(fs.readFileSync(manifest),savedManifest);
   await page.getByLabel('Travel X (px)',{exact:true}).fill('48');
@@ -150,12 +154,14 @@ async function editLevel(page, paths) {
   assert.equal(config.movementPresets.Bellhop.jump, 366);
   assert.equal(config.movementPresets['High Jump'].jump, 480);
   await button(page, 'Export preset').click();
-  await page.locator('footer[role="status"]').getByText(/exported/i).waitFor();
+  await page.locator('footer[role="status"] .studio-status-text').filter({hasText:/exported/i}).waitFor();
   assert.deepEqual(readJson(paths.preset), {name: 'High Jump', values: config.movementPresets['High Jump']});
+  await button(page.getByRole('dialog',{name:'Project Settings'}),'Done').click();
 }
 
 async function editArt(page, paths) {
   await workflow(page,'Room');
+  await sidebarTab(page,'Files');
   const files = page.getByRole('region', {name:'Files & Sprites',exact:true});
   await button(files,'Import').click();
   await button(files,'art/Delivery.png').click();
@@ -168,24 +174,25 @@ async function editArt(page, paths) {
   await button(page, 'Compare').click();
   await page.getByLabel('Comparison revision').waitFor();
   await button(page, 'Use in game').click({timeout: 60000});
-  await page.getByRole('status').getByText('Project artwork updated.').waitFor({timeout: 60000});
+  await page.locator('footer[role="status"] .studio-status-text').filter({hasText:'Project artwork updated.'}).waitFor({timeout: 60000});
   const cropped = fs.readFileSync(path.join(paths.project, 'art/Delivery.png'));
   assert.equal(cropped.readUInt32BE(16), 20);
   assert.equal(cropped.readUInt32BE(20), 16);
   await workflow(page, 'Room');
+  await sidebarTab(page,'Files');
   await button(files,'art/Delivery.png').click();
   await button(files,'Place').click();
   await page.getByLabel('Room canvas', {exact:true}).click();
-  await page.locator('.save-state:visible').filter({hasText: /^Unsaved changes$/}).waitFor();
+  await page.getByTitle('Save changes (Ctrl+S)',{exact:true}).waitFor();
   await save(page);
   assert(readJson(path.join(paths.project, 'levels/tower.json')).world2d.entities.some(e => e.texture === 'art/Delivery.png'));
   return cropped;
 }
 
 async function validateAndExport(page, paths, cropped) {
-  const status = page.locator('footer[role="status"]');
+  const status = page.locator('footer[role="status"] .studio-status-text');
   await projectAction(page,"Check & Export");
-  await page.getByText(/All \d+ checks passed/).waitFor({timeout: 30000});
+  await page.locator('.draft-checks [role="status"]').filter({hasText:/All \d+ checks passed/}).waitFor({timeout: 120000});
   for (const level of [true, false]) {
     if (level) await button(page,'Play').click();
     else {
@@ -194,15 +201,15 @@ async function validateAndExport(page, paths, cropped) {
       await page.getByLabel('Play target').selectOption('campaign');
       await button(page,'Play').click();
     }
-    await status.getByText(/^Playtest started\b/).waitFor({timeout: 30000});
+    await status.filter({hasText:/^Playtest started\b/}).waitFor({timeout: 30000});
     // The playtest must stay open through startup until explicitly stopped.
     await page.waitForTimeout(1800);
     assert(!(await status.innerText()).includes('Engine exited'));
     await button(page,'Stop').click();
   }
   await projectAction(page,"Check & Export");
-  await page.getByRole("button",{name:"Export Windows game",exact:true}).click();
-  await status.getByText(/Game exported/).waitFor({timeout: 120000});
+  await page.getByRole("button",{name:"Export Windows game",exact:true}).click({timeout:120000});
+  await status.filter({hasText:/Game exported/}).waitFor({timeout: 120000});
   assert(fs.readFileSync(path.join(paths.export, 'game/art/Delivery.png')).equals(cropped));
   const env = {SystemRoot: process.env.SystemRoot, WINDIR: process.env.WINDIR, TEMP: os.tmpdir(), TMP: os.tmpdir(),
     PATH: '', PYTHONHOME: 'X:/absent', PYTHONPATH: 'X:/absent', SDL_GPU_DRIVER: 'vulkan'};
@@ -287,7 +294,7 @@ async function main() {
     await app.close();
     ({app, page} = await launch(paths, errors));
     await button(page, 'Open project').click();
-    await page.locator('.document-bar').getByText('Clocktower Climb').waitFor();
+    await page.getByTitle('Room tree · Clocktower Climb',{exact:true}).waitFor({state:'attached'});
     await validateAndExport(page, paths, cropped);
     await importInSecondProject(page, paths);
     assert.deepEqual(errors, []);

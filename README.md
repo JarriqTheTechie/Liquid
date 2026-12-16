@@ -1,7 +1,13 @@
-# Liquidation Pending
+# Liquid
 
-1. Build a 2D and 3D game engine in `engine/`. Python provides the engine API and runs the main loop. It calls a small C library we write through Python's `ctypes` module.
-2. Once the engine is ready, build **Liquidation Pending** in `proj/`. The game owns its rules, scenes, and assets and uses the engine through its Python API.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="studio/public/brand/liquid-on-dark.webp">
+  <img src="studio/public/brand/liquid-on-light.webp" alt="Liquid" width="210">
+</picture>
+
+Liquid includes a Windows game editor in `studio/` and a 2D and 3D engine in `engine/`. Python runs the game loop and calls native libraries through `ctypes`. The editable Nassau game in `proj/` owns its rules, scenes and assets and uses the same engine as exported games.
+
+Open the [Windows launcher](dist/Liquid-Windows-x64/Launch.cmd) or extract the [portable ZIP](dist/Liquid-Windows-x64.zip) and run `Launch.cmd`.
 
 Use the [engine checklist](engine/CHECKLIST.md) to track progress. Standalone samples verify the public API as the engine grows. The engine workshop exercises 3D transforms, fixed-step updates, scene switching, native collision queries, lighting, audio and screen-space text.
 
@@ -44,11 +50,11 @@ Challenge Ivo on the ferry platform to try **Last Watch Spar**, a short fight wi
 
 Open **Gameplay → Combat** to author a fighter's moves, animation clips, hitboxes, and attack timings. Under **Encounters**, choose an arena room, an AI rival, arrivals for both fighters, and the story flags to set on victory or defeat. Use **Playtest fight** to try the encounter directly. Add a **Start fight** cue in **Sequences** to run it in the adventure, and use the **Battle won** or **Battle lost** events in Rules to author the aftermath. The engine's [2D combat API](engine/combat2d.py) also supports Python projects directly.
 
-### Edit and export a 2D game in Liquidation Studio
+### Edit and export a 2D game in Liquid
 
-Extract the Windows x64 Studio ZIP and open **Launch.cmd**. On first launch, choose **Create a platformer** to start with a playable Bellhop game. Give it a name and choose a parent folder. Expand **Starter and art style** to change the defaults. Use **Open project** for an existing game, expand **Example projects** to explore a showcase, or use **New** to browse the starters and create from an idea. Every starter opens in **Scene**. The top bar always offers **Scene**, **Assets**, **Animation**, **Gameplay**, and **Playtest**.
+Extract the Windows x64 Studio ZIP and open **Launch.cmd**. On first launch, choose **Create a platformer** to start with a playable Bellhop game. Choose a game style, art style and camera framing, name the project, and select its parent folder. Use **Open project** for an existing game or select one of your recent games or examples. **New** opens the starter catalog and **Create from idea**. Room-based games open on the room canvas and continuous-world games open on the world map. Reopening a game restores your editing location. The project sidebar provides **Room** or **World**, **Art**, **Animation**, **Gameplay**, and **Playtest**. The top bar keeps **Play**, **Find command** and **Ask Studio** within reach.
 
-Under **New**, choose **Blank project** or **Playable example** for any of the six project types. A blank project opens with one playable room, arena, or district. Use **Start with** in the creation dialog to change your choice before selecting a folder.
+Under **New**, choose a blank project or a playable example for your starter. A blank project opens with one playable room, arena, or district. Use **Start with** in the creation dialog to change your choice before selecting a folder.
 
 **Signal Yard** is the Platform Fighter example. Use **Gameplay → Combat** to edit fighters, launch and combo links, encounters, and match presets. From **Playtest**, run a solo match against the AI, a local 1v1 match, or training with a standing, guarding, or jumping dummy. Local 1v1 supports keyboard plus a gamepad or two gamepads. The game shows controls and pauses if a claimed gamepad disconnects.
 
@@ -62,19 +68,19 @@ Open **Controllers** in Studio to see connected devices, test buttons and sticks
 
 Choose **Appearance** in the project browser or the editor’s **Project** menu. **System** follows Windows, and **Light** and **Dark** stay selected across projects and restarts.
 
-Point to a project or focus it with the keyboard to preview its cover. Click the row or press Enter to open it. To give a game a custom cover, save a PNG named `cover.png` beside its `game.json`. Studio accepts covers up to 32 MiB and 40 megapixels.
+Each project row shows its cover or its initials. Click the row or press Enter to open it. To give a game a custom cover, save a PNG named `cover.png` beside its `game.json`. Studio accepts covers up to 32 MiB and 40 megapixels.
 
-Select an item in the **Scene Tree** or viewport to edit it in the **Inspector**. Drag artwork from **Project Assets** into the scene. Select a tile layer to paint it, or use **Add** to place an object or a world prefab. The other tasks open beneath the viewport. Drag the divider to resize the panel and choose **Scene** to collapse it. At narrow widths, **Tree & Assets** and **Inspector** open the side drawers.
+Select an item on the canvas or in **Hierarchy** to edit it in the **Inspector**. Use **Files** to select artwork, open its source, or place it in the scene. Select a tile layer to paint it, or use **Add** to place an object or world prefab. Open an actor’s animation from the inspector and use **Back** to return to its selection and camera position. Use **Project sidebar** and **Toggle inspector** to make room for the canvas. Detached panels share edits and history with the main window.
 
-Advanced controls sit beside the task that uses them. Studio remembers expanded sections for that kind of project on your computer. **Find** or **Ctrl+K** opens a field directly. For example, search for **Release duration** to open a holding in Liquidation Pending, or **Artwork format** to open an asset’s output settings.
+Advanced controls sit beside the task that uses them. Studio remembers expanded sections for that kind of project on your computer. **Find** or **Ctrl+K** opens a field directly. For example, search for **Release duration** to open a holding in Liquid, or **Artwork format** to open an asset’s output settings.
 
 Under **Playtest → Run**, use **Run checks** to check your current edits. Open a reported failure to inspect its source when available. For room-based games you can choose the current room, another room, or the whole game as the Play target. Open the menu beside the project name to export a Windows game with its runtime and `Launch.cmd`. Editing, play and export work offline.
 
 Studio uses the standard Windows title bar and borders. Drag the title bar to move Studio, drag an edge to resize it, or use the caption buttons to minimize, maximize, restore, and close the window. **Back** shows the destination and restores the previous room, selection or tool. Alt+Left and the mouse Back button follow the same history. Escape closes the active dialog.
 
-For an AI-assisted start, choose **New → Create from idea**, select a starter and art profile, and describe the game. For example, ask for a moonbase courier game with an airlock, a sample vault and a return trip. Review both room layouts, revise the draft or create the project. The game runs immediately with starter art. Open **Assets → Asset generation** to generate requested PNGs, review drafts and adopt the ones you want to ship. Generation uses the local signed-in Codex installation.
+For an AI-assisted start, choose **New → Create from idea**, select a starter and art profile, and describe the game. For example, ask for a moonbase courier game with an airlock, a sample vault and a return trip. Review both room layouts, revise the draft or create the project. The game runs immediately with starter art. Open **Art → Batch Art Queue** to generate requested PNGs, review drafts and adopt the ones you want to ship. Generation uses the local signed-in Codex installation.
 
-Inside an existing project, generate a room, tiles, objects, doors, movement presets or animation clips. Preview the proposed edits before applying them. A linked edit to several rooms takes one Undo. If a room changes while a proposal is pending, Studio asks you to review the updated draft.
+Inside an existing project, **Ask Studio** includes the current selection when you request a room, tiles, objects, doors, movement presets or animation clips. Preview the proposed edits before applying them. A linked edit to several rooms takes one Undo. If a room changes while a proposal is pending, Studio asks you to review the updated draft.
 
 Open **Gameplay → Rules** in a room-based project and choose **New rule**. Choose the event that starts your rule or use a template, then edit **When**, **If** and **Then**. The **Event catalog** supports search by event, everyday wording or system. An entry shows who publishes it, when it fires, the event fields and an example that should leave the rule idle. Availability follows the starter, persistence mode and game providers. For example, Bellhop produces jump events, and a game with a combat provider can publish damage events.
 
@@ -84,7 +90,7 @@ The **Moonbase Courier Rules** project contains a three-sample vault and a maint
 
 **Lumenwake** is the ink-and-watercolor showcase. Collect lumen seeds in the Tide Intake, learn Air Bloom in the Hanging Arboretum, and restore the Lens Crown. Open **Lumenwake** under **Example projects** in the Windows release, or use **Open project** if you moved its folder. Select the keeper in **Clips** to scrub its eight-pose walk. In the Lens Crown, open **Rigs** to inspect the moving iris blades. **Bellhop** demonstrates the same tools with pixel art. Play Lumenwake from the checkout with `python -m engine.example.lumenwake.main`. [Game and controls](engine/example/lumenwake/README.md)
 
-**Lumenwake: Orbital Deco** plays the same three-room campaign with editable SVG scenery, tiles and articulated characters. Open it from **Example projects** in the same Studio, or play its standalone Windows build with `dist/Lumenwake-Orbital-Deco-Windows-x64/Launch.cmd`. It has its own save slot. In **Assets → Adjust**, open `art/keeper-hood.svg` to change its paths, fills or transforms. In **Animation → Clips & Poses → Rigs**, select the keeper and scrub its walk or Air Bloom animation. [Vector edition and controls](engine/example/lumenwake_orbital/README.md)
+**Lumenwake: Orbital Deco** plays the same three-room campaign with editable SVG scenery, tiles and articulated characters. Open it from **Example projects** in the same Studio, or play its standalone Windows build with `dist/Lumenwake-Orbital-Deco-Windows-x64/Launch.cmd`. It has its own save slot. In **Art → Adjust**, open `art/keeper-hood.svg` to change its paths, fills or transforms. In **Animation → Clips & Poses → Rigs**, select the keeper and scrub its walk or Air Bloom animation. [Vector edition and controls](engine/example/lumenwake_orbital/README.md)
 
 For a custom game, declare typed events and actions in `rules.json`, construct `RuleRuntime(sheet, rooms, starter=...)`, and call `runtime.emit(event_id, room=room_id, source=object_id, data=fields)` after the gameplay change commits. Register declared custom actions with `runtime.register_action(hook_id, handler)`. Optional genre events require a producer in the game and its capability in the sheet. A scenario using a custom action supplies a test double. New projects use session state by default. Choose checkpoint persistence to save the rule state with the game, including collected IDs, timers and once-per-run rules. Studio playtests use isolated save slots. The two shipped starters show how to connect this to the game loop. [Rule evaluator](engine/rules.py) · [Starter integration](engine/rule_play.py)
 
@@ -94,19 +100,19 @@ For a custom actor, attach a controller JSON asset to its sprite or rig. After u
 
 Choose **Pixel Art**, **Hand Painted** or **Vector** in project settings. The profile supplies the project's default sampling and artwork workflow. Individual sprite and tile layers can mix PNG and SVG assets. The native renderer tessellates SVG paths for the current zoom, and each tile has an artwork source rectangle and a size in world units. **Clips** accepts sprite sheets and ordered frames with adjustable durations, pivots and onion skinning. **Rigs** animates layered cutouts with parented bones and a pose timeline. Save with Ctrl+S.
 
-In **Gameplay → Settings → Movement**, open **Manage presets** to duplicate **Bellhop**. Change the jump speed, choose **Use preset**, and play the room to try it. **Fine movement settings** includes braking, short-hop release speed, and the timing windows for early and late jump presses. Under **Manage presets**, export a preset as JSON and import it into another project to reuse the same controls. The clocktower's left-hand lift is a one-way moving platform. Choose **Lift** in **Scene → Add** to place another and edit its travel and speed.
+In **Project Settings → Movement**, open **Manage presets** to duplicate **Bellhop**. Change the jump speed, choose **Use preset**, and play the room to try it. **Fine movement settings** includes braking, short-hop release speed, and the timing windows for early and late jump presses. Under **Manage presets**, export a preset as JSON and import it into another project to reuse the same controls. The clocktower's left-hand lift is a one-way moving platform. Choose **Lift** in **Room → Add** to place another and edit its travel and speed.
 
 In Python, construct `PlatformerController2D(world, collider, settings=PlatformerSettings2D(jump=420))` and call `step(seconds, horizontal=axis, jump_pressed=pressed, jump_held=held)` once per fixed tick. Its result reports travel, velocity, floor, wall, ceiling and the supporting collider. For custom movement, pass your own velocity to `CharacterController2D.move(velocity, seconds)`. Register a translating platform with `world.track_platform(collider)`, then advance its transform before stepping the rider. This also lets a rising platform catch an airborne character between ticks. [Bellhop's controller and lift](engine/example/bellhop/game.py)
 
-In **Assets → Create & Revise**, choose **New artwork** and give it a name, or choose **Edit existing**. Describe the change and attach any reference images. Generate a PNG or editable SVG draft with your signed-in local Codex installation. You can continue editing while generation runs and use **Review draft** to return when it finishes. Review the preview and choose whether to use the draft in the game. Use **Adjust** to crop a sprite or edit SVG layers, **Styles & References** for the project's art direction, and **History** to compare or restore revisions. Studio keeps drafts and pinned style references under `.studio/` outside the exported game.
+In **Art → Create & Revise**, choose **New artwork** and give it a name, or choose **Edit existing**. Describe the change and attach any reference images. Generate a PNG or editable SVG draft with your signed-in local Codex installation. You can continue editing while generation runs and use **Review draft** to return when it finishes. Review the preview and choose whether to use the draft in the game. Use **Adjust** to crop a sprite or edit SVG layers, **Styles & References** for the project's art direction, and **History** to compare or restore revisions. Studio keeps drafts and pinned style references under `.studio/` outside the exported game.
 
 The Art viewer fits each image when you open it. Drag to pan and use **−** or **+** to zoom. Click the zoom percentage for **100%**, **Center** to keep your zoom and recenter, or **Frame** to fit the whole image again. Each revision comparison pane has its own controls.
 
 Use **Add reference images…** in Art or Art requests to attach PNG, JPEG or WebP files from your computer. You can also select existing project artwork. Review the thumbnails and remove individual images before generating or revising a draft. Art shows the current stage and elapsed time. When the image provider supplies a numeric percentage, Studio displays it. Batch requests also show how many items have finished.
 
-For top-down movement, tune speed, acceleration and braking in **Gameplay → Settings → Movement**. In Python, create `TopDownController2D(world, collider, settings=TopDownSettings2D(speed=140))` and pass a two-axis `Vec2` to `step(seconds, direction=axis)` on each fixed tick. Diagonals respect the speed limit and partial stick deflection produces slower movement. To connect rooms in either starter, place an arrival in the destination and set a door's destination room and arrival in the object inspector.
+For top-down movement, tune speed, acceleration and braking in **Project Settings → Movement**. In Python, create `TopDownController2D(world, collider, settings=TopDownSettings2D(speed=140))` and pass a two-axis `Vec2` to `step(seconds, direction=axis)` on each fixed tick. Diagonals respect the speed limit and partial stick deflection produces slower movement. To connect rooms in either starter, place an arrival in the destination and set a door's destination room and arrival in the object inspector.
 
-To build Studio from source, use Windows x64 with Node.js 22.12 or later, the repository's Python environment, and the native engine libraries. The first build downloads the pinned embeddable Python runtime. Subsequent packages reuse its verified archive.
+The portable Studio uses the system Microsoft Edge WebView2 Runtime and bundles its Python engine. To build it from source, use Windows x64 with Rust and Cargo, the MSVC C++ build tools and Windows SDK, Node.js 22.12 or later, and the repository's Python environment with the native engine libraries. The first package downloads the pinned embeddable Python runtime. Subsequent builds reuse its verified archive.
 
 ```powershell
 cd studio
@@ -114,7 +120,7 @@ npm ci
 ..\.venv\Scripts\python.exe package_studio.py
 ```
 
-The build writes the executable folder and ZIP to `dist/` at the repository root. Use `--output <new-folder>` for another build. From `studio/`, run `node verify_editor.cjs` to drive the packaged editor through an edit, export and game launch. To exercise image generation with your signed-in account, run `.\node_modules\electron\dist\electron.exe verify_art.cjs --real`. This submits an original image request and a revision, then checks adoption and restoration in a temporary project.
+The build stages a portable folder and ZIP under `studio/.pack/`. Use `--output <new-folder>` to choose the candidate folder. From `studio/`, run `node verify_tauri.cjs --folder "<candidate-folder>"` to exercise editing, restart, playtesting and offline export. After the packaged acceptance checks pass, `python package_studio.py --promote "<candidate-folder>"` publishes the folder and ZIP together under `dist/` and retains the previous build under `.pack/`. To exercise image generation with your signed-in account, run `node verify_art.cjs --real --exe "<path-to-Liquid.exe>"`. This submits an original image request and a revision, then checks adoption and restoration in a temporary project.
 
 Run `node verify_depot.cjs` to exercise the top-down workflow with the provider offline. Add `--real` to create a two-room game and preview, apply and undo an in-project request through the packaged editor using your signed-in account.
 
@@ -612,9 +618,11 @@ actions.rebind_axis(Action.MOVE, arrows)
 
 Pass `controls=actions.controls` to the runner and read `axis()` each tick. The returned `Stick` has named `x` and `y` values. Digital diagonals have unit length. A nonzero digital direction takes precedence over the stick. Analog input retains its deflection after the device dead zone. Use `actions.rebind(action, binding)` to change button actions during play.
 
-## Liquidation Pending in Studio
+## Liquid in Studio
 
-Open the editable game folder in Liquidation Studio. Select districts, placements, routes, and prefabs in the **Scene Tree**. Choose **Screens** in that tree to edit HUD and menu layouts. Under **Gameplay**, use **Story** for missions, contacts and endings, or **Economy** for holdings, purchases and vehicles. A mission inspector has tabs for **Overview**, **Requirements** and **Outcomes**. **Playtest → Scenarios** checks campaign behavior and **Playtest → Live Trace** shows events from inspected play.
+The Nassau game ships as an editable project and a standalone Windows game. [Editable project](dist/Liquid-Studio-Project/) · [Game launcher](dist/Liquid-Game-Windows-x64/Launch.cmd)
+
+Open the editable game folder in Liquid. Select districts, placements, routes, and prefabs in the **Scene Tree**. Choose **Screens** in that tree to edit HUD and menu layouts. Under **Gameplay**, use **Story** for missions, contacts and endings, or **Economy** for holdings, purchases and vehicles. A mission inspector has tabs for **Overview**, **Requirements** and **Outcomes**. **Playtest → Scenarios** checks campaign behavior and **Playtest → Live Trace** shows events from inspected play.
 
 The runtime stores spendable cash, pending releases, remaining holdings and the reserved escape fund separately. A safehouse checkpoint records the active release, its due time and the campaign state together. Open a holding at the bank, watch its countdown during travel, and visit a safehouse to move cash into the escape fund.
 
@@ -626,15 +634,17 @@ The current checkout builds 0.26.0.dev0 with pixel-art, hand-painted and vector 
 
 Build from the repository root after the SDL3 setup below. The build compiles the native collision and vector libraries and bundles them with SDL3, licenses, shaders and Python type information. The installed runtime requires 64-bit Python 3.12 or newer.
 
+When upgrading an environment that has the earlier `liquidation-engine` wheel, uninstall that distribution before installing `liquid-engine`. Both releases provide the same Python import, `engine`.
+
 ```powershell
 py -3.12 -m pip wheel . --no-deps -w dist
-py -3.12 -m pip install .\dist\liquidation_engine-0.26.0.dev0-py3-none-win_amd64.whl
+py -3.12 -m pip install .\dist\liquid_engine-0.26.0.dev0-py3-none-win_amd64.whl
 ```
 
 The wheel acceptance check creates a fresh environment in a temporary directory, opens and closes the two-line window, renders three cube frames, checks native collision and trigger callbacks, round-trips a scene marker, validates named prefabs and required clips, plays an authored animation on one of two textured model instances, and checks that removing the other instance clears its lane. It also exercises two-axis input replay, HUD drawing, mesh batching, shadows, and simultaneous looped and one-shot audio from the installed package.
 
 ```powershell
-py -3.12 tests/verify_wheel.py dist/liquidation_engine-0.26.0.dev0-py3-none-win_amd64.whl
+py -3.12 tests/verify_wheel.py dist/liquid_engine-0.26.0.dev0-py3-none-win_amd64.whl
 ```
 
 Collision ABI version 3 checks the native box, vector, oriented box, hit and triangle layouts. The loader checks the DLL before binding query functions. To rebuild a local checkout after an ABI change, run `python -m engine.native.build`.

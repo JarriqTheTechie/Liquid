@@ -205,13 +205,15 @@ function recent() {
 function showcases() {
   const release = packed ? path.dirname(path.dirname(process.execPath)) : path.join(root, 'dist');
   const profiles = {'hand-painted':'Hand Painted','pixel-art':'Pixel Art', vector:'Vector'};
-  return ['Liquidation-Pending','Lumenwake-Orbital-Deco', 'Lumenwake', 'Bellhop'].flatMap(name => {
+  return ['Liquid','Lumenwake-Orbital-Deco', 'Lumenwake', 'Bellhop'].flatMap(name => {
     const projectName = name + '-Studio-Project';
     // An upgrade can keep the two editable projects from the painted release in place.
     const previous = path.join(release, 'Painted-2D', projectName);
-    const folder = name === 'Liquidation-Pending' && !packed ? path.join(root,'proj') :
+    const canonical = path.join(release, projectName);
+    const folder = name === 'Liquid' && !packed ? path.join(root,'proj') :
       name !== 'Lumenwake-Orbital-Deco' && fs.existsSync(path.join(previous,'game.json'))
-      ? previous : path.join(release, projectName);
+      ? previous : name === 'Liquid' && !fs.existsSync(path.join(canonical,'game.json'))
+      ? path.join(release,'Liquidation-Pending-Studio-Project') : canonical;
     const file = path.join(folder, 'game.json');
     if (!fs.existsSync(file)) return [];
     try {
@@ -1131,7 +1133,7 @@ app.whenReady().then(() => {
     minWidth: 980,
     minHeight: 650,
     backgroundColor: windowBackground(),
-    title: 'Liquidation Studio',
+    title: 'Liquid',
     webPreferences: {
       preload: path.join(__dirname, 'preload.cjs'),
       contextIsolation: true,

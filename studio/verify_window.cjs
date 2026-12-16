@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { parseArgs } = require('node:util');
-const { _electron } = require('playwright-core');
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
 
 const { values } = parseArgs({ options: {
   dev: { type: 'boolean' }, exe: { type: 'string' }, 'no-pointer': { type: 'boolean' },
@@ -137,32 +137,24 @@ async function verify() {
   assert(!(values.dev && values.exe), 'Choose --dev or --exe.');
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-window-'));
   const env = { ...process.env, STUDIO_CODEX: path.join(root, 'offline.exe') };
-  delete env.ELECTRON_RUN_AS_NODE;
   const args = ['--user-data-dir=' + path.join(root, 'profile')];
-  const executablePath = values.dev ? require('electron') : path.resolve(values.exe ??
-    path.join(__dirname, '../dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe'));
-  if (values.dev) args.push(__dirname);
+  const executablePath = values.dev ? developmentExecutable() : path.resolve(values.exe ??
+    path.join(__dirname, '../dist/Liquid-Windows-x64/Liquid.exe'));
   let app;
   try {
-    app = await _electron.launch({ executablePath, args, env, timeout: 45000 });
+    app = await launchDesktop({ executablePath, args, env, timeout: 45000 });
     const page = await app.firstWindow();
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
     page.setDefaultTimeout(18000);
     await page.getByRole('button', {name:'Appearance', exact:true}).waitFor();
-    const initial = await app.evaluate(({ BrowserWindow, screen }, noPointer) => {
-      const win = BrowserWindow.getAllWindows()[0];
-      if (win.isMaximized()) win.unmaximize();
-      const min = win.getMinimumSize();
-      const area = screen.getDisplayMatching(win.getBounds()).workArea;
-      win.setBounds({ x: area.x + 5, y: area.y + 5,
-        width: Math.max(min[0] + 88, Math.min(1180, area.width - 20)),
-        height: Math.max(min[1] + 78, Math.min(760, area.height - 20)) });
-      if (!noPointer) win.setAlwaysOnTop(true);
-      win.focus();
-      const bytes = win.getNativeWindowHandle();
-      return { min, handle: bytes.length === 8 ? bytes.readBigUInt64LE().toString() : String(bytes.readUInt32LE()) };
-    }, values['no-pointer']);
+    const initial = await app.state(page);
+    assert(initial.min[0] > 0 && initial.min[1] > 0, 'Native minimum track size is unavailable');
+    const screens = await app.screens();
+    const area = screens.find(bounds=>initial.x>=bounds.x&&initial.x<bounds.x+bounds.width) || screens[0];
+    await app.setBounds(page,{x:area.x+5,y:area.y+5,width:Math.max(initial.min[0]+88,Math.min(1180,area.width-20)),
+      height:Math.max(initial.min[1]+78,Math.min(760,area.height-20))});
+    if (!values['no-pointer']) await app.topmost(page,true);
     const native = probeWindow(initial.handle, {
       width: await page.evaluate(() => innerWidth), drag: !values['no-pointer'],
     });
@@ -178,14 +170,14 @@ async function verify() {
     }
     assert(native.menuItems.every(state => state !== -1), 'System menu must include minimize, maximize, restore, and close');
     if (values['no-pointer']) {
-      await app.evaluate(({BrowserWindow}, min) => BrowserWindow.getAllWindows()[0].setSize(...min), initial.min);
+      await app.window.resize(...initial.min);
     } else {
       assert(native.moveX > 4 && native.moveY > 3, 'Dragging the native caption must move Studio');
       assert(native.shrinkX > 12 && native.shrinkY > 10, 'Dragging the native border must resize Studio');
     }
-    await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setAlwaysOnTop(false));
+    await app.topmost(page,false);
     await poll(async () => {
-      const bounds = await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].getBounds());
+      const bounds = await app.state(page);
       return bounds.width === initial.min[0] && bounds.height === initial.min[1];
     }, 'The native window must reach its declared minimum size.');
     assert.equal(await page.locator('.window-menu,.window-edge').count(), 0);
@@ -195,13 +187,13 @@ async function verify() {
 
     const systemCommand = command => probeWindow(initial.handle, {command});
     systemCommand(0xf030);
-    await poll(() => app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isMaximized()), 'System Maximize failed');
+    await poll(async () => (await app.state(page)).maximized, 'System Maximize failed');
     systemCommand(0xf120);
-    await poll(() => app.evaluate(({BrowserWindow})=>!BrowserWindow.getAllWindows()[0].isMaximized()), 'System Restore failed');
+    await poll(async () => !(await app.state(page)).maximized, 'System Restore failed');
     systemCommand(0xf020);
-    await poll(() => app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].isMinimized()), 'System Minimize failed');
+    await poll(async () => (await app.state(page)).minimized, 'System Minimize failed');
     systemCommand(0xf120);
-    await poll(() => app.evaluate(({BrowserWindow})=>!BrowserWindow.getAllWindows()[0].isMinimized()), 'System Restore after minimize failed');
+    await poll(async () => !(await app.state(page)).minimized, 'System Restore after minimize failed');
     assert.deepEqual(errors, []);
     const closed = page.waitForEvent('close', { timeout: 10000 });
     systemCommand(0xf060);

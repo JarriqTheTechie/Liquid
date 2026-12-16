@@ -1,11 +1,12 @@
-// Exercise the HUD editor through the packaged Electron app and a disposable room project.
+// Exercise the HUD editor through the packaged Windows app and a disposable room project.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const {setTimeout: delay} = require("node:timers/promises");
 const {parseArgs} = require("node:util");
-const {_electron} = require("playwright-core");
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
+const {workflow} = require("./verify_navigation.cjs");
 
 const {values} = parseArgs({options: {
   exe: {type: "string"}, dev: {type: "boolean"}, screenshots: {type: "string"},
@@ -39,23 +40,21 @@ function createProject(folder) {
 
 async function openProject(folder, profile, errors) {
   const args = ["--user-data-dir=" + profile];
-  if (values.dev) args.push(__dirname);
-  const executablePath = values.dev ? require("electron") :
-    path.resolve(values.exe || path.join(__dirname, "../dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe"));
+  const executablePath = values.dev ? developmentExecutable() :
+    path.resolve(values.exe || path.join(__dirname, "../dist/Liquid-Windows-x64/Liquid.exe"));
   const env = {...process.env, STUDIO_CODEX: path.join(profile, "offline.exe")};
-  delete env.ELECTRON_RUN_AS_NODE;
-  const app = await _electron.launch({executablePath, args, env, timeout: 45000});
+
+  const app = await launchDesktop({executablePath, args, env, timeout: 45000});
   try {
     const page = await app.firstWindow();
     page.setDefaultTimeout(15000);
     page.on("pageerror", error => errors.push(error.message));
-    await app.evaluate(({BrowserWindow, dialog}, projectPath) => {
-      dialog.showOpenDialog = async () => ({canceled: false, filePaths: [projectPath]});
-      BrowserWindow.getAllWindows()[0].setContentSize(1440, 840);
+    await app.configure(async ({files, window}, projectPath) => {
+      files.open = async () => ({canceled: false, filePaths: [projectPath]});
+      await window.resizeContent(1440, 840);
     }, folder);
     await button(page, "Open project").click();
-    await button(page, "Gameplay").click();
-    await button(page, "HUD (Game Interface)").click();
+    await workflow(page,"HUD (Game Interface)");
     const editor = page.getByRole("region", {name: "HUD editor", exact: true});
     await editor.waitFor();
     return {app, editor, page};
@@ -91,7 +90,7 @@ async function previewImage(page) {
 }
 
 async function changeSize(app, page, width, height) {
-  await app.evaluate(({BrowserWindow}, size) => BrowserWindow.getAllWindows()[0].setContentSize(...size), [width, height]);
+  await app.configure(async ({files, window}, size) => await window.resizeContent(...size), [width, height]);
   // Windows can round a requested size by a CSS pixel at fractional display scale.
   await page.waitForFunction(([w,h]) => Math.abs(innerWidth-w)<=1 && Math.abs(innerHeight-h)<=1, [width,height]);
 }
@@ -135,7 +134,7 @@ async function verify() {
     await button(tree, "station-sign").click();
     const sceneRows = await tree.getByRole("button").count();
     await button(page, "Room").click();
-    await button(page, "Lighting & Particles").click();
+    await button(page.getByRole("navigation",{name:"Studio workspaces"}),"Lighting & Particles").click();
     await select(page, "Rendering object").selectOption("hud");
     await editor.waitFor();
     await button(editor, "Select Original").click();
@@ -241,8 +240,10 @@ async function verify() {
     assert.equal(await field(session.editor, "Move Iron").textContent(), "Iron 0");
     await button(session.page, "Save project").click();
     const readLabel = () => read(path.join(fresh, "levels/dispatch.json")).world2d.rendering?.hud_labels?.find(row => row.name === "Iron");
-    for (let retry = 0; retry < 75 && !readLabel(); retry++) await delay(80);
-    const definition = read(path.join(fresh, "rules.json")).variables.find(v => v.name === "Iron");
+    const rulesFile = path.join(fresh, "rules.json");
+    for (let retry = 0; retry < 150 && (!fs.existsSync(rulesFile) || !readLabel()); retry++) await delay(100);
+    assert(fs.existsSync(rulesFile), "The HUD variable was not saved. " + (await session.page.locator("body").innerText()).slice(-1400));
+    const definition = read(rulesFile).variables.find(v => v.name === "Iron");
     assert.equal(definition?.scope, "project");
     assert.equal(definition.type, "int");
     assert.equal(definition.default, 0);

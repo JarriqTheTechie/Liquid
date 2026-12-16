@@ -103,8 +103,8 @@ def capture(export: Path, output: Path, shots, frames: int, resume: bool):
 
 if __name__=="__main__":
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--export", type=Path, default=ROOT/"dist/Liquidation-Pending-Windows-x64")
-    p.add_argument("--output", type=Path, default=ROOT/"dist/Liquidation-Pending-Captures")
+    p.add_argument("--export", type=Path, default=ROOT/"dist/Liquid-Game-Windows-x64")
+    p.add_argument("--output", type=Path, default=ROOT/"dist/Liquid-Game-Captures")
     p.add_argument("--shot", action="append", choices=LOCATIONS, help="capture individual shots for rapid iteration")
     p.add_argument("--frames", type=int, default=8)
     p.add_argument("--resume", action="store_true", help="audit and reuse existing completed captures")

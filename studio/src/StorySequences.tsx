@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { uid, type Level } from "./data";
 import { Num } from "./Num";
 import { ChoiceField } from "./StoryChoices";
+import {WorkspaceInspector} from "./WorkspaceInspector";
 import {interactionUses, playsSequence, RemoveStoryRecord, roomUsesSequence, ruleUses} from "./StoryRemoval";
 import type {RuleDocument} from "./ruleData";
 import type { Cue, CueKind, Story } from "./storyData";
@@ -12,7 +13,8 @@ const kinds:Record<CueKind,string> = {
 };
 const timed = new Set<CueKind>(["wait","camera","light","weather","gust","shake","fade","move"]);
 
-export function StorySequences({story,documents,sounds,importSound,change,sequenceRequest,openInteraction,rules,openRule,openConversation,openEncounter}:{
+export function StorySequences({story,documents,sounds,importSound,change,sequenceRequest,openInteraction,rules,openRule,openConversation,openEncounter,onSelection}:{
+  onSelection:(selection:string)=>void;
   story:Story; documents:Record<string,Level>; sounds:string[]; importSound:()=>Promise<string|undefined>; change:(edit:(draft:Story)=>void)=>void;
   sequenceRequest?:{id:string;nonce:number};
   openInteraction?:(room:string,id:string)=>void;
@@ -28,6 +30,8 @@ export function StorySequences({story,documents,sounds,importSound,change,sequen
   const ids=Object.keys(story.sequences);
   const id=ids.includes(selected)?selected:ids[0]??"";
   const sequence=story.sequences[id];
+  const currentCue=sequence?.length?Math.min(focusedCue,sequence.length-1):0;
+  useEffect(()=>onSelection(id?id+" / Cue "+(currentCue+1):""),[id,currentCue,onSelection]);
   const linkedRooms=Object.keys(documents).filter(room=>roomUsesSequence(story,id,room,rules));
   const relevant=linkedRooms.length?linkedRooms:Object.keys(documents);
   const actors=relevant.flatMap(key=>documents[key]?.world2d.entities.filter(entity=>entity.name&&["sprite","rig"].includes(entity.kind))??[]);
@@ -99,10 +103,6 @@ export function StorySequences({story,documents,sounds,importSound,change,sequen
   }
   function focusCueCard(index:number) {
     setFocusedCue(index);
-    const el = document.querySelector<HTMLElement>(
-      `.story-workspace:not([hidden]) section.story-card[aria-label="Cue ${index + 1}"]`,
-    );
-    el?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
   const totalSeconds = (sequence ?? []).reduce((sum, cue) => sum + (timed.has(cue.kind) ? Number(cue.seconds ?? 0) : 0), 0);
   return <>
@@ -177,9 +177,10 @@ export function StorySequences({story,documents,sounds,importSound,change,sequen
         })}
       </div>
     </div>}
-    {sequence && <div className="story-stack story-ordered">
+    {sequence && <WorkspaceInspector scope="sequences"><div className="story-stack story-ordered">
       <button onClick={()=>{change(draft=>{draft.sequences[id].push(cueOf("wait"));});setFocusedCue(sequence.length);}}>Add cue</button>
       {sequence.map((cue,index)=>{
+        if(index!==currentCue)return null;
         const targets=options[cue.kind];
         const sprite=actors.find(actor=>actor.name===cue.target);
         const clips=Object.keys(sprite?.clips??{});
@@ -222,6 +223,6 @@ export function StorySequences({story,documents,sounds,importSound,change,sequen
           {timed.has(cue.kind)&&<Num label="Duration (s)" value={cue.seconds??0} min={0} max={60} step={0.05} change={seconds=>edit(index,{seconds})}/>}
         </section>;
       })}
-    </div>}
+    </div></WorkspaceInspector>}
   </>;
 }

@@ -9,6 +9,7 @@ from typing import Any
 from .assets import TextureData
 from .geometry import Color
 from .scene import Scene
+from .starting_camera import StartingCamera
 from .ui import FilledRect, ScreenLayout
 from .world2d import MAX_LIGHTS_2D, Lighting2D, PointLight2D, Sprite, Transform2D, Vec2
 
@@ -86,6 +87,7 @@ def _frame(row: Record, scope: str, room: Vec2 | None) -> None:
 def validate_view(settings: Record, scope: str, entities: Collection[str] | None = None,
                   room_size: Vec2 | None = None) -> None:
     """Validate optional view settings with room-qualified diagnostics."""
+    StartingCamera.read(settings, scope)
     camera = _object(settings.get("camera", {}), f"{scope}.camera")
     _frame(camera, f"{scope}.camera", room_size)
     seen: set[str] = set()
@@ -207,12 +209,14 @@ class StoryView:
 
     def __init__(self, scene: Scene, settings: Record, player: Transform2D, room_size: Vec2,
                  state: dict[str, Any], *, camera_view_height: float = 360., camera_follow: float = 9.,
-                 camera_follow_enabled: bool = True, camera_bounds_enabled: bool = True) -> None:
+                 camera_follow_enabled: bool = True, camera_bounds_enabled: bool = True,
+                 at_spawn: bool = False) -> None:
         self.scene, self.settings, self.player, self.room_size = scene, settings, player, room_size
         self.camera_view_height = camera_view_height
         self.camera_follow = camera_follow
         self.camera_follow_enabled = camera_follow_enabled
         self.camera_bounds_enabled = camera_bounds_enabled
+        self.starting_camera = StartingCamera.read(settings, "room") if at_spawn else None
         self.follow_points: tuple[Vec2, ...] = ()
         self.camera: Record = settings.get("camera", {})
         self.shots: dict[str, Record] = {shot["id"]: shot for shot in self.camera.get("shots", [])}
@@ -290,6 +294,9 @@ class StoryView:
 
     def _update_camera(self, seconds: float, snap: bool) -> None:
         camera = self.scene.camera2d
+        if self.starting_camera:
+            self.starting_camera.apply(camera, self.scene.viewport.window_size)
+            return
         identity = self._shot()
         shot = self.shots.get(identity)
         frame = shot["camera"] if shot is not None else self.camera
@@ -410,6 +417,11 @@ class StoryView:
         self._fade.opacity = self.values["fade", ""]
         self._fade.visible = self._fade.opacity > 0.
 
+    def end_starting_view(self) -> None:
+        if self.starting_camera:
+            self.starting_camera = None
+            self._first = True
+
     def release_camera(self, seconds: float = 0.) -> None:
         if self._locked_shot is not None:
             self._locked_shot = None
@@ -423,6 +435,7 @@ class StoryView:
             if step.get("release"):
                 self.release_camera(seconds)
             else:
+                self.end_starting_view()
                 self._locked_shot, self._shot_duration = target, seconds
             return
         value = float(step["value"])

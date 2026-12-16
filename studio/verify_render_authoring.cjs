@@ -2,11 +2,17 @@
 const assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path');
 const {setTimeout:delay}=require('node:timers/promises');
-const {_electron}=require('playwright-core');
+const {launchDesktop,developmentExecutable}=require('./verification/desktop.cjs');
+const {buildFixture}=require('./verification/codex_fixture.cjs');
 const {parseArgs}=require('node:util');
 const {values}=parseArgs({options:{exe:{type:'string'},dev:{type:'boolean'},'panel-only':{type:'boolean'},screenshots:{type:'string'}}});
 const file='materials/test-effect.material.json';
 const button=(scope,name)=>scope.getByRole('button',{name,exact:true});
+async function openEffect(page,name){
+  await page.getByRole('button',{name:'Find command',exact:true}).click();
+  await page.getByRole('combobox',{name:'Find a command'}).fill(name);
+  await page.keyboard.press('Enter');
+}
 async function showSource(page){
   const source=page.getByLabel(/^Fragment body/);
   if(!await source.isVisible())await page.locator('summary').filter({hasText:/^Shader source$/}).click();
@@ -37,13 +43,13 @@ async function checkRoomPanel(page,app,folder){
   await before.waitFor();await after.waitFor();
   await saveAndCheck([file]);
   // Reopening must expose the assigned effects directly, without opening a material editor.
-  await button(page,'Lighting & Particles').click();
-  await button(page,'Effects & Shaders').click();
+  await openEffect(page,'Lighting & Particles');
+  await openEffect(page,'Effects & Shaders');
   await before.waitFor();
   assert.equal(await page.getByLabel(/^Fragment body/).isVisible(),false);
   const remove=button(before,'Remove test-effect camera effect');
   for(const [width,height] of [[2213,650],[1024,720]]){
-    await app.evaluate(({BrowserWindow},size)=>BrowserWindow.getAllWindows()[0].setContentSize(...size),[width,height]);
+    await app.window.resizeContent(width,height);
     await page.waitForFunction(w=>Math.abs(window.innerWidth-w)<=1,width);
     const metrics=await remove.evaluate(el=>{
       const body=el.closest('.editor-task-body'), box=el.getBoundingClientRect(), area=body.getBoundingClientRect();
@@ -83,31 +89,32 @@ async function checkRoomPanel(page,app,folder){
   await button(page,'Open test-effect material').click();
   await showSource(page);
   assert.equal(await page.getByLabel(/^Fragment body/).inputValue(),fs.readFileSync(path.join(folder,'shaders/test-effect.hlsl'),'utf8'));
-  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1440,960));
+  await app.window.resizeContent(1440,960);
 }
 async function verify(starter){
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'studio-graphics-'));
   const folder=path.join(temp,'game');
   fs.cpSync(path.resolve(__dirname,'../engine/example',starter),folder,{recursive:true});
-  const env={...process.env,STUDIO_CODEX:path.join(temp,'offline.exe')};delete env.ELECTRON_RUN_AS_NODE;
+  const fixture=path.join(temp,'provider.json');
+  fs.writeFileSync(fixture,'{}');
+  const env={...process.env,STUDIO_CODEX:buildFixture(),STUDIO_CODEX_FIXTURE:fixture};
   const args=['--user-data-dir='+path.join(temp,'profile')];
-  if(values.dev)args.push(__dirname);
-  const exe=values.dev?require('electron'):path.resolve(values.exe??path.join(__dirname,'../dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe'));
+  const exe=values.dev?developmentExecutable():path.resolve(values.exe??path.join(__dirname,'../dist/Liquid-Windows-x64/Liquid.exe'));
   let app;
   try{
-    app=await _electron.launch({executablePath:exe,args,env});
-    await app.evaluate(({dialog,BrowserWindow},folder)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[folder]});
-      BrowserWindow.getAllWindows()[0]?.setSize(1440,960);},folder);
+    app=await launchDesktop({executablePath:exe,args,env});
+    app.files.open=async()=>({canceled:false,filePaths:[folder]});
+    await app.window.resize(1440,960);
     const p=await app.firstWindow();p.setDefaultTimeout(25000);
     const errors=[];p.on('pageerror',e=>errors.push(e.message));
     const button=name=>p.getByRole('button',{name,exact:true});
     await button('Open project').click();
-    await button('Effects & Shaders').click();
+    await openEffect(p,'Effects & Shaders');
     await p.getByRole('region',{name:'Camera effects',exact:true}).waitFor();
     await p.getByRole('region',{name:'Material library',exact:true}).waitFor();
     assert.equal(await p.getByLabel(/^Fragment body/).isVisible(),false);
     assert.equal(await p.getByLabel('File name',{exact:true}).isVisible(),false);
-    await button('New material').focus();await p.keyboard.press('Enter');
+    await button('New material').and(p.locator(':enabled')).press('Enter');
     await p.getByLabel('File name',{exact:true}).fill('test-effect');
     await p.getByLabel('Shader type',{exact:true}).selectOption('screen');
     await p.getByLabel(/^Start from/).selectOption('Underwater');
@@ -124,12 +131,6 @@ async function verify(starter){
     await p.getByText('Material compiled and saved.',{exact:true}).waitFor();
     if(starter==='bellhop'&&!values['panel-only']){
       const applied=path.join(folder,'materials','test-effect.material.json'),original=fs.readFileSync(applied,'utf8');
-      await app.evaluate(({app:desktop})=>{
-        const require=process.mainModule.require.bind(process.mainModule);
-        const client=require(require('node:path').join(desktop.getAppPath(),'desktop','codex.cjs')).CodexClient;
-        client.prototype.propose=async ({prompt})=>({data:{summary:'Reviewed shader draft.',
-          source:prompt.includes('diagnostic fixture')?'return invalid_draft_symbol;':'return float4(color.bgr, color.a);'}});
-      });
       await p.getByText('Draft shader with AI',{exact:true}).click();
       await p.getByLabel('Desired effect').fill('diagnostic fixture');await button('Generate draft').click();
       await p.getByRole('alert').filter({hasText:'invalid_draft_symbol'}).waitFor();
@@ -179,7 +180,7 @@ async function verify(starter){
     }
     await button('Make unique').click();
     await button('Open test-effect-copy material').waitFor();
-    await button('Lighting & Particles').click();
+    await openEffect(p,'Lighting & Particles');
     await p.getByLabel('Rendering object').selectOption('directional');
     await button('Add directional light').click();
     await p.getByLabel('Intensity',{exact:true}).fill('0.7');
@@ -193,6 +194,9 @@ async function verify(starter){
     await button('Return to editing').click();
     assert.deepEqual(errors,[]);
     console.log(starter+' graphics authoring and split preview passed');
+  }catch(error){
+    if(app&&!app.page.isClosed()) console.error((await app.page.locator('body').innerText()).slice(-3500));
+    throw error;
   }finally{
     if(app)await app.close();
     fs.rmSync(temp,{recursive:true,force:true,maxRetries:5});

@@ -6,6 +6,16 @@ import {mechanicTarget, type MechanicSelection, type ViewportSelection} from "./
 
 const clamp=(n:number,min:number,max:number)=>Math.max(min,Math.min(n,max));
 
+const sideviewAspect = 1120/640;
+
+// Fit the game's launch aspect inside the visible editor canvas, preserving its center.
+export function captureStartingFrame(freeCamera:boolean, center:XY, visible:XY):Frame {
+  const aspect=freeCamera?960/540:sideviewAspect;
+  const height=Math.min(visible.y,visible.x/aspect);
+  const width=height*aspect;
+  return {width,height,x:center.x-width/2,y:center.y-height/2};
+}
+
 // Frame the authored starting position at the starter's play-window aspect ratio.
 export function gameCameraFrame(doc:Level,project:Project,room?:StoryRoom,selected?:ViewportSelection|null):Frame {
   const {config}=project;
@@ -22,6 +32,11 @@ export function gameCameraFrame(doc:Level,project:Project,room?:StoryRoom,select
   const rival=fight&&doc.objects.find(obj=>obj.id===fight.rivalSpawn);
   const start=rival?{x:(player.x+rival.x)/2,y:(player.y+rival.y)/2}:player;
   const shots=fighter&&!grounded?[]:room?.camera?.shots??[];
+  const opening=side&&room?.startingCamera;
+  if(opening && !(selected?.kind==="shot" && shots.some(shot=>shot.id===selected.id))) {
+    const width=opening.height*sideviewAspect;
+    return {x:opening.x-width/2,y:opening.y-opening.height/2,width,height:opening.height};
+  }
   const shot=selected?.kind==="shot"?shots.find(s=>s.id===selected.id):
     shots.filter(s=>start.x>=s.x&&start.x<s.x+s.width&&start.y>=s.y&&start.y<s.y+s.height)
       .sort((a,b)=>(b.priority??0)-(a.priority??0))[0];
@@ -29,7 +44,7 @@ export function gameCameraFrame(doc:Level,project:Project,room?:StoryRoom,select
   const x=camera?.x??0,y=camera?.y??0,w=camera?.width??doc.width-x,h=camera?.height??doc.height-y;
   const fixed=camera?.mode==="fixed" || grounded&&!camera;
   const bounded=fighter||fixed||!!shot||settings.cameraBoundsEnabled!==0;
-  const aspect=side?1120/640:starter==="depot"?960/600:16/9;
+  const aspect=side?sideviewAspect:starter==="depot"?960/600:16/9;
   const defaultHeight=shot||fighter||(side&&settings.cameraFollowEnabled===undefined)?360:settings.cameraViewHeight??360;
   let height=fixed?h:camera?.viewHeight??(fighter&&!grounded?250:defaultHeight);
   if(bounded&&(starter!=="bellhop"||settings.cameraBoundsEnabled===1))height=Math.min(height,h,w/aspect);

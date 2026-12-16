@@ -11,6 +11,7 @@ from typing import Any, cast
 from .adventure_data import AdventureCampaign, Row, contains, number
 from .adventure_interactions import AdventureInteractions
 from .persistence import SaveSlots
+from .starting_camera import StartingCamera
 
 __all__ = ["AdventureCampaign", "AdventureGame"]
 
@@ -34,9 +35,16 @@ class AdventureGame(AdventureInteractions):
         self.paused = False
         self.state: Row = {}
         self._start()
+        self.starting_camera = campaign.starting_camera
         from .adventure_spatial import AdventureSpatial,spatial_section
         section=spatial_section(campaign)
         self.spatial=AdventureSpatial(campaign,section) if section else None
+
+    def opening_view(self) -> StartingCamera | None:
+        if self.starting_camera and (self.state["interior"] or
+                (self.state["x"], self.state["y"]) != self.campaign.start):
+            self.starting_camera = None
+        return self.starting_camera
 
     def _start(self) -> None:
         x, y = self.campaign.start
@@ -803,6 +811,7 @@ class AdventureGame(AdventureInteractions):
             if "velocity" in row:
                 for axis in ("x","y"):number(row["velocity"].get(axis),"actor velocity "+axis)
         self.state = value
+        self.starting_camera = None
         if self.spatial:self.spatial.sync(value,restore=True)
         self.events.clear()
         self.paused = False

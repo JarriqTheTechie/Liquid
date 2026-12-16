@@ -7,7 +7,7 @@ import {StudioViewport,ViewportTools,ViewportNavigation,beginViewportFrame,useVi
 import {adventureScene,adventureHits,drawAdventure,routePoints,transformAdventureItems,type WorldItem} from "./adventureViewport";
 import {useViewportSelection,type GroupTransform,type ViewportSelectionAccess} from "./ViewportSelectionTools";
 import {loadImage,type XY,type Project} from "./data";
-import {byId,nextId,num,records,str,titleOf,type CityMapView,type Edit,type Location,type RecordData} from "./adventureData";
+import {byId,nextId,num,object,records,str,titleOf,type CityMapView,type Edit,type Location,type RecordData} from "./adventureData";
 
 type Point=[number,number];
 type View={x:number;y:number;width:number;height:number};
@@ -24,7 +24,8 @@ function bounds(rows:RecordData[]):View {
   return {x,y,width:Math.max(1,...rows.map(r=>num(r.x)+num(r.width,300)-x)),
     height:Math.max(1,...rows.map(r=>num(r.y)+num(r.height,300)-y))};
 }
-export function AdventureMap({data,urls,project,location,name,navigate,edit,notice,changeView,controls,artworkPlacement,onDropArtwork,selectionRef}:{data:RecordData;urls:Record<string,string>;name:string;project?:Project;
+export function AdventureMap({data,urls,project,location,name,navigate,edit,notice,changeView,controls,artworkPlacement,onDropArtwork,selectionRef,locked}:{data:RecordData;urls:Record<string,string>;name:string;project?:Project;
+  locked:boolean;
   controls?:ReactNode;
   selectionRef?:RefObject<ViewportSelectionAccess<WorldItem>|null>;
   artworkPlacement?:ArtworkPlacement;
@@ -61,6 +62,19 @@ export function AdventureMap({data,urls,project,location,name,navigate,edit,noti
   const editing=tool==="select"||tool==="rotate"||tool==="scale";
   const z=Math.max(.0001,Math.min(dim.w/view.width,dim.h/view.height));
   const projection={x:(dim.w-view.width*z)/2-view.x*z,y:(dim.h-view.height*z)/2-view.y*z,z};
+  const startingFrameHeight=Math.min(dim.h,dim.w*9/16);
+  function setStartingView(){
+    const camera={
+      x:(dim.w/2-projection.x)/z,
+      y:(dim.h/2-projection.y)/z,
+      height:startingFrameHeight/z,
+    };
+    edit(doc=>{
+      if(!object(doc.presentation))doc.presentation={};
+      doc.presentation.startingCamera=camera;
+    });
+    notice("Starting view set. New games use this view until the player moves.");
+  }
   const setProjection=(next:CanvasView)=>{
     const width=view.width*z/next.z,height=view.height*z/next.z;
     const x=(dim.w/2-next.x)/next.z-width/2,y=(dim.h/2-next.y)/next.z-height/2;
@@ -176,6 +190,17 @@ export function AdventureMap({data,urls,project,location,name,navigate,edit,noti
         <button aria-label="Resize" title="Resize selection" aria-pressed={tool==="scale"} onClick={()=>changeView({tool:"scale"})}><Icon name="rectangle"/></button>
       </div>
       {editing&&selection.toolbar}
+      <div className="adv-toolset adv-camera-tools" role="group" aria-label="Starting camera">
+        <button type="button" className="adv-set-starting-view" disabled={locked||startingFrameHeight<=0}
+          title="Use the 16:9 guide as the opening camera for a new game" onClick={setStartingView}>
+          <Icon name="fit" size={14}/>Set starting view
+        </button>
+        {object(data.presentation)&&object(data.presentation.startingCamera)&&
+          <button type="button" disabled={locked} title="Restore the default opening game camera" onClick={()=>{
+            edit(doc=>{if(object(doc.presentation))delete doc.presentation.startingCamera;});
+            notice("Starting view reset. New games follow the player from the start.");
+          }}>Reset starting view</button>}
+      </div>
       {location.section==="routes"&&<button type="button" aria-pressed={tool==="route"} disabled={!location.id} onClick={()=>changeView({tool:"route",routes:true})}>
         <Icon name="arrow"/>Add route point</button>}
       {tool==="place"?<><input type="search" aria-label="Find prefab" placeholder="Find prefab…" value={prefabFilter} onChange={e=>setPrefabFilter(e.target.value)}/>
@@ -225,6 +250,10 @@ export function AdventureMap({data,urls,project,location,name,navigate,edit,noti
         }}/>
       {selection.overlay}
       <MapDrawingSurface view={projection}/>
+      <div className="adv-starting-frame" role="img" aria-label="16:9 starting view guide"
+        style={{width:startingFrameHeight*16/9,height:startingFrameHeight}}>
+        <span>Starting view · 16:9</span>
+      </div>
       <ViewportNavigation zoom={z} changeZoom={zoom} frame={()=>setOffset(null)} selection={!!selected} frameSelection={frameSelection}/>
     </div>
   </div>;

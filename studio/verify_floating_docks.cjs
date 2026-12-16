@@ -3,14 +3,14 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const {parseArgs} = require("node:util");
-const {_electron} = require("playwright-core");
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
 const {workflow,tab} = require("./verify_navigation.cjs");
 const {ruleFile,scenarioFile} = require("./desktop/rule-files.cjs");
 
 const {values} = parseArgs({options:{dev:{type:"boolean"},exe:{type:"string"},"rules-only":{type:"boolean"}}});
 const button = (page,name) => page.getByRole("button",{name,exact:typeof name==="string"});
 async function pop(app, page, name) {
-  const opened = app.waitForEvent("window");
+  const opened = app.nextWindow();
   await button(page,name).click();
   const child = await opened;
   child.setDefaultTimeout(10000);
@@ -18,9 +18,8 @@ async function pop(app, page, name) {
   return child;
 }
 async function nativeClose(app, page) {
-  const win = await app.browserWindow(page);
   const closed = page.waitForEvent("close");
-  await win.evaluate(child => child.close());
+  await app.closeWindow(page);
   await closed;
 }
 async function verifyRuleDocks(app,main,project) {
@@ -74,21 +73,20 @@ async function verify() {
   const room=JSON.parse(fs.readFileSync(file,"utf8"));
   room.world2d.rendering={...room.world2d.rendering,hud:[{name:"Parcel",texture:"art/crate.png",anchor:"TOP_LEFT",position:{x:5,y:6},width:32,height:28,opacity:1}]};
   fs.writeFileSync(file,JSON.stringify(room));
-  const env={...process.env,STUDIO_CODEX:path.join(profile,"offline.exe")};delete env.ELECTRON_RUN_AS_NODE;
-  const exe=values.dev?require("electron"):path.resolve(values.exe||path.join(__dirname,"../dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe"));
-  const args=["--user-data-dir="+profile];if(values.dev) args.push(__dirname);
+  fs.mkdirSync(profile,{recursive:true});
+  fs.writeFileSync(path.join(profile,"projects.json"),JSON.stringify([{path:project,name:"Dock controls fixture"}]));
+  const env={...process.env,STUDIO_CODEX:path.join(profile,"offline.exe")};
+  const exe=values.dev?developmentExecutable():path.resolve(values.exe||path.join(__dirname,"../dist/Liquid-Windows-x64/Liquid.exe"));
+  const args=["--user-data-dir="+profile];
   let app;
   try {
-    app=await _electron.launch({executablePath:exe,args,env,timeout:45000});
+    app=await launchDesktop({executablePath:exe,args,env,timeout:45000});
     const errors=[];
-    app.on("window",page=>page.on("pageerror",error=>{errors.push(error.message); console.error(error.message);}));
+    app.onWindow(page=>page.on("pageerror",error=>{errors.push(error.message); console.error(error.message);}));
     const main=await app.firstWindow();main.setDefaultTimeout(12000);
-    await app.evaluate(({BrowserWindow,dialog},folder)=>{
-      dialog.showOpenDialog=async()=>({canceled:false,filePaths:[folder]});
-      BrowserWindow.getAllWindows()[0].setContentSize(1440,860);
-    },project);
-    await button(main,"Open project").click();
-    await main.getByRole("region",{name:"Files & Sprites",exact:true}).waitFor();
+    await app.window.resizeContent(1440,860);
+    await main.getByTitle(project,{exact:true}).click();
+    await main.getByLabel("Room canvas",{exact:true}).waitFor();
     if(values["rules-only"]){
       await verifyRuleDocks(app,main,project);
       assert.deepEqual(errors,[]);
@@ -110,7 +108,7 @@ async function verify() {
     assert.equal(await anim.getByLabel("Scrub clip",{exact:true}).inputValue(),"3");
     console.log("Detached clip and independent artwork preview retain the selected clip and frame after native close.");
     await workflow(main,"Gameplay");
-    await button(main,"HUD (Game Interface)").click();
+    await workflow(main,"HUD (Game Interface)");
     const hud=await pop(app,main,"Pop out HUD (Game Interface)");
     const editor=hud.getByRole("region",{name:"HUD editor",exact:true});
     await button(editor,"Select Parcel").click();
@@ -129,9 +127,8 @@ async function verify() {
     assert.equal(await button(anim,"walk").getAttribute("aria-pressed"),"true");
     console.log("Floating HUD edits, undo and save reach the project while the animation editor remains live.");
     await workflow(main,"Animation");
-    const nativeAnim=await app.browserWindow(anim);
     await anim.waitForFunction(()=>document.hasFocus());
-    assert.ok(await nativeAnim.evaluate(win=>win.isFocused()));
+    assert.ok((await app.state(anim)).focused);
     await button(anim,"Dock back Animation").click();
     await workflow(main,"Animation");
     assert.equal(await main.getByLabel("Scrub clip",{exact:true}).inputValue(),"3");
@@ -162,20 +159,15 @@ async function verify() {
     await button(main,"Pop out Inspector").waitFor();
     assert.equal(app.windows().length,1);
     const again=await pop(app,main,"Pop out Inspector");
-    const win=await app.browserWindow(again);
-    const target=await app.evaluate(({screen})=>{
-      const primary=screen.getPrimaryDisplay();
-      const display=screen.getAllDisplays().find(d=>d.id!==primary.id)??primary;
-      return {x:display.workArea.x+42,y:display.workArea.y+38,width:500,height:430};
-    });
-    await win.evaluate((w,rect)=>w.setBounds(rect),target);
-    await win.evaluate((w,rect)=>w.setBounds(rect),target);
-    const bounds=await win.evaluate(w=>w.getBounds());
+    const displays=await app.screens();
+    const screen=displays.find(d=>!d.primary) || displays[0];
+    await app.setBounds(again,{x:screen.x+42,y:screen.y+38,width:500,height:430});
+    const bounds=await app.state(again);
     await nativeClose(app,again);
     const restored=await pop(app,main,"Pop out Inspector");
-    const restoreWin=await app.browserWindow(restored);
-    const actual=await restoreWin.evaluate(w=>w.getBounds());
-    for(const key of Object.keys(bounds)) assert(Math.abs(actual[key]-bounds[key])<=1,"Restored native bounds differ at "+key);
+    const actual=await app.state(restored);
+    for(const key of ["x","y","width","height"]) assert(Math.abs(actual[key]-bounds[key])<=1,
+      "Restored native "+key+" was "+actual[key]+", expected "+bounds[key]);
     await button(main,"Find command").click();
     const finder=main.getByRole("combobox",{name:"Find a command"});
     await finder.fill("Reset layout"); await finder.press("Enter");

@@ -55,7 +55,9 @@ class CityView:
         w, h = viewport.window_size
         height = self.profile.get("cameraHeight", 280)
         span = height * w / h
-        if inside:
+        if opening := self.game.opening_view():
+            span, height = opening.apply(self.scene.camera2d, (w, h))
+        elif inside:
             self.scene.camera2d.zoom = h / 540
             self.scene.camera2d.position = Vec2(0, 0)
         else:

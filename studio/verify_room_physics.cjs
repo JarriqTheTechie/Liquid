@@ -6,11 +6,12 @@ const path = require("node:path");
 const {spawnSync} = require("node:child_process");
 const {setTimeout:delay} = require("node:timers/promises");
 const {parseArgs} = require("node:util");
-const {_electron} = require("playwright-core");
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
+const {sidebarTab} = require('./verify_navigation.cjs');
 
 const {values}=parseArgs({options:{dev:{type:"boolean"},exe:{type:"string"}}});
 const repo=path.resolve(__dirname,"..");
-const executable=values.dev?require("electron"):path.resolve(values.exe??path.join(repo,"dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe"));
+const executable=values.dev?developmentExecutable():path.resolve(values.exe??path.join(repo,"dist/Liquid-Windows-x64/Liquid.exe"));
 const button=(scope,name)=>scope.getByRole("button",{name,exact:true});
 const field=(scope,name)=>scope.getByLabel(name,{exact:true});
 
@@ -28,14 +29,14 @@ async function verify() {
   node(fixture,"fixture-3").transform=node(fixture,"fixture-2").transform;
   fs.writeFileSync(file,JSON.stringify(fixture));
   const env={...process.env,STUDIO_RULE_SAVE_DIR:path.join(work,"saves")};
-  delete env.ELECTRON_RUN_AS_NODE;
-  const args=["--user-data-dir="+path.join(work,"profile"),...(values.dev?[__dirname]:[])];
-  const app=await _electron.launch({executablePath:executable,env,args});
+
+  const args=["--user-data-dir="+path.join(work,"profile")];
+  const app=await launchDesktop({executablePath:executable,env,args});
   let passed=false;
   try {
-    await app.evaluate(({BrowserWindow,dialog},root)=>{
-      BrowserWindow.getAllWindows()[0].setContentSize(1400,820);
-      dialog.showOpenDialog=async()=>({canceled:false,filePaths:[root]});
+    await app.configure(async ({files, window},root)=>{
+      await window.resizeContent(1400,820);
+      files.open=async()=>({canceled:false,filePaths:[root]});
     },project);
     const page=await app.firstWindow(),errors=[];
     page.setDefaultTimeout(15000);
@@ -43,7 +44,7 @@ async function verify() {
     const tree=page.getByRole("navigation",{name:"Room tree"});
     const inspector=page.getByRole("complementary",{name:"Room inspector"});
     const canvas=field(page,"Room canvas");
-    const select=async name=>{await button(tree,name).click();};
+    const select=async name=>{await sidebarTab(page,"Hierarchy");await button(tree,name).click();};
     const open=async()=>{await button(page,"Open project").click();await canvas.waitFor();};
     const reopen=async()=>{await button(page,"Project browser").click();await open();};
     const change=async(name,value)=>{const input=field(inspector,name);await input.fill(String(value));await input.press("Enter");};
@@ -100,19 +101,20 @@ async function verify() {
         const collider=doc.world2d.colliders.find(c=>c.sensor);
         if(!collider)return false;
         const pose=doc.world2d.transforms[collider.transform];
-        return hierarchy(doc,120)&&pose.parent===node(doc,"station-sign").transform&&Math.abs(pose.position.x-8)<.6;
+        return hierarchy(doc,120)&&pose.parent===node(doc,"station-sign").transform&&Math.abs((pose.position?.x??0)-8)<.6;
       });
       await reopen();await select("station-sign · Trigger 2");
       assert.ok(Math.abs(Number(await field(inspector,"Collider X").inputValue())-8)<.6);
     }
     await select("station-sign");await button(inspector,"Save branch as reusable scene").click();
+    await sidebarTab(page,"Files");
     const assetFile="scenes/station-sign.scene.json",asset=page.getByRole("region",{name:"Files & Sprites"});
     await button(asset,assetFile).waitFor();
     const branch=readBranch();
     function readBranch(){return JSON.parse(fs.readFileSync(path.join(project,assetFile),"utf8"));}
     assert.deepEqual(branch.world2d.entities.map(node=>node.name),["station-sign","fixture-1"]);
     assert.equal(branch.world2d.colliders.length,1);
-    await select("Sorting Office");await button(asset,assetFile).click();await button(asset,"Place").click();
+    await select("Sorting Office");await sidebarTab(page,"Files");await button(asset,assetFile).click();await button(asset,"Place").click();
     await canvas.click({position:{x:(await canvas.boundingBox()).width/2,y:(await canvas.boundingBox()).height/2}});
     await field(inspector,"Instance member").selectOption("fixture-1");
     await change("Instance opacity",.6);

@@ -1,23 +1,23 @@
+const {pngFromBgra} = require('./verification/images.cjs');
 const {tab, workflow, projectAction, animationAsset} = require("./verify_navigation.cjs");
-// Exercise the native file chooser, canvas preview, level save and shared rig asset through Electron.
+// Exercise the native file chooser, canvas preview, level save and shared rig asset in the packaged editor.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { _electron } = require("playwright-core");
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
 
 async function main() {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "studio-cutout-"));
   const env = { ...process.env };
-  delete env.ELECTRON_RUN_AS_NODE;
+
   const exe = process.argv[2] && path.resolve(process.argv[2]),
     root = path.join(work, "Painted Workroom");
   const args = ["--user-data-dir=" + path.join(work, "profile")];
-  if (!exe) args.push(__dirname);
   let app;
   try {
-    app = await _electron.launch({
-      executablePath: exe || path.join(__dirname, "node_modules/electron/dist/electron.exe"),
+    app = await launchDesktop({
+      executablePath: exe || developmentExecutable(),
       cwd: work,
       args,
       env,
@@ -36,20 +36,16 @@ async function main() {
     const paths = [];
     for (const [i, number] of [10, 2].entries()) {
       const file = path.join(work, "drawing-" + number + ".png");
-      const bytes = await app.evaluate(({ nativeImage }, i) => {
-        const pixels = Buffer.alloc(8 * 12 * 4);
-        for (let j = 0; j < pixels.length; j += 4) {
-          pixels[j + i] = 255;
-          pixels[j + 3] = 255;
-        }
-        return nativeImage.createFromBitmap(pixels, { width: 8, height: 12 }).toPNG().toString("base64");
-      }, i);
-      fs.writeFileSync(file, Buffer.from(bytes, "base64"));
+      const pixels = Buffer.alloc(8 * 12 * 4);
+      for (let j=0;j<pixels.length;j+=4) {
+        pixels[j+i]=255;
+        pixels[j+3]=255;
+      }
+      fs.writeFileSync(file,pngFromBgra(pixels,8,12));
       paths.push(file);
     }
-    await app.evaluate(
-      ({ dialog }, { work, root, paths }) => {
-        dialog.showOpenDialog = async (...args) => ({
+    await app.configure(async ({files, window}, { work, root, paths }) => {
+        files.open = async (...args) => ({
           canceled: false,
           filePaths: args.at(-1).title.includes("PNG frames")
             ? paths
@@ -67,7 +63,6 @@ async function main() {
     await tab(page, "New").click();
     await button("Create from starter").click();
     await field("Project name").fill("Painted Workroom");
-    await page.getByLabel("Starter and art style", { exact: true }).click();
     await field("Art profile").selectOption("hand-painted");
     await button("Choose folder").click();
     await field("Room canvas").waitFor();
@@ -124,7 +119,7 @@ async function main() {
     assert.equal(json(room).world2d.entities.find((n) => n.rig === "rigs/observatory.json").kind, "rig");
     await page.getByTitle("Project browser").click();
     await button("Open project").click();
-    await field("Room canvas").waitFor();
+    await field("Cutout rig preview").waitFor();
     await animationAsset(page,json(room).world2d.entities.find(n=>n.rig==="rigs/observatory.json").name);
     await tab(page,"Motion").click();
     await button("unfold").click();
@@ -142,9 +137,9 @@ async function main() {
         const copy = path.join(work, name);
         fs.cpSync(original, copy, { recursive: true });
         const destination=path.join(work,name+"-export");
-        await app.evaluate(({ dialog }, {copy,destination}) => {
-          dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [copy] });
-          dialog.showSaveDialog = async () => ({canceled:false,filePath:destination});
+        await app.configure(async ({files, window}, {copy,destination}) => {
+          files.open = async () => ({ canceled: false, filePaths: [copy] });
+          files.save = async () => ({canceled:false,filePath:destination});
         }, {copy,destination});
         await page.getByTitle("Project browser").click();
         await button("Open project").click();
@@ -189,8 +184,8 @@ async function main() {
           );
         }
         await projectAction(page,"Check & Export");
-        await page.getByRole("button",{name:"Export Windows game",exact:true}).click();
-        await page.getByRole("status").getByText(/Game exported/).waitFor({timeout:120000});
+        await page.getByRole("button",{name:"Export Windows game",exact:true}).click({timeout:120000});
+        await page.locator(".studio-status-text").filter({hasText:/Game exported/}).waitFor({timeout:120000});
         assert(fs.existsSync(path.join(destination,"Launch.cmd")));
         assert(!fs.existsSync(path.join(destination,"game",".studio")));
         const exported=JSON.parse(fs.readFileSync(path.join(destination,"game",config.levels.find(l=>l.id===config.startLevel).path)));

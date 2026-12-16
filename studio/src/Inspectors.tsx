@@ -643,6 +643,15 @@ export function ClipsPanel({
   async function importFrames(fromSheet = false) {
     const scope=importScope.current;
     try {
+      let basePng: string | undefined;
+      if (fromSheet && window.studio.nativeHost === "tauri" && /\.svg$/i.test(node.texture ?? "")) {
+        const image = await loadImage(project.assetURLs[node.texture!]);
+        const preview = document.createElement("canvas");
+        preview.width = image.naturalWidth;
+        preview.height = image.naturalHeight;
+        preview.getContext("2d")!.drawImage(image, 0, 0);
+        basePng = preview.toDataURL("image/png");
+      }
       const result = await invoke<{
         project: Project;
         target?: string;
@@ -651,7 +660,7 @@ export function ClipsPanel({
         original?: Region;
         relocations?: Record<string,Region>;
       } | null>("importFrameSequence", {
-        base: node.texture, level: doc.id, loose:!fromSheet, sheetCell:fromSheet ? {width:w,height:h} : undefined,
+        base: node.texture, basePng, level: doc.id, loose:!fromSheet, sheetCell:fromSheet ? {width:w,height:h} : undefined,
         selection: {region:node.region, initialClip:node.initial_clip, clip:id, keepClipOnCountChange:bound,
           clips:Object.fromEntries(Object.entries(clips).map(([key,value])=>[key,value.frames.filter(frame=>!frame.texture).map(frame=>frame.region)]))},
       });

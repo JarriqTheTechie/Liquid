@@ -4,10 +4,11 @@
     <meta charset="UTF-8" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' studio-asset: data:; font-src 'self'; connect-src 'self' studio-asset:"
+      content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' studio-asset: http://studio-asset.localhost data:; media-src 'self' http://studio-asset.localhost data: blob:; font-src 'self'; connect-src 'self' studio-asset: http://studio-asset.localhost ipc: http://ipc.localhost"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Liquidation Studio</title>
+    <link rel="icon" href="./brand/liquid.png" type="image/png" />
+    <title>Liquid</title>
   </head>
   <body>
     <div id="root"></div>

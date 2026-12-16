@@ -11,6 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path, PureWindowsPath
 from typing import Any, Self
 
+from .starting_camera import StartingCamera
+
 type Row = dict[str, Any]
 TABLES = (
     "districts",
@@ -134,6 +136,10 @@ class AdventureCampaign:
             raise ValueError("Expected adventure campaign version 1")
         self.root = Path(root).resolve() if root is not None else None
         self.data = deepcopy(data)
+        presentation = self.data.get("presentation", {})
+        if not isinstance(presentation, dict):
+            raise ValueError("presentation must be an object")
+        self.starting_camera = StartingCamera.read(presentation, "presentation")
         self.settings: Row = self.data.get("settings", {})
         if not isinstance(self.settings, dict):
             raise ValueError("settings must be an object")

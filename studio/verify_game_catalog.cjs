@@ -4,8 +4,8 @@ const fs=require('node:fs');
 const os=require('node:os');
 const path=require('node:path');
 const {spawnSync}=require('node:child_process');
-const {_electron}=require('playwright-core');
-const {tab}=require('./verify_navigation.cjs');
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
+const {tab, workflow}=require('./verify_navigation.cjs');
 async function shareEnemy(page,root,repo){
   const bridge=path.join(root,'scene-projects','bridge');
   const file='scenes/rider.scene.json',texture='art/rider.png';
@@ -32,19 +32,19 @@ async function shareEnemy(page,root,repo){
 }
 async function verify(){
   const dev=process.argv[2]==='--dev',repo=path.resolve(__dirname,'..');
-  const exe=dev?require('electron'):path.resolve(process.argv[2]??'dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe');
+  const exe=dev?developmentExecutable():path.resolve(process.argv[2]??'dist/Liquid-Windows-x64/Liquid.exe');
   const work=fs.mkdtempSync(path.join(os.tmpdir(),'studio-catalog-')),env={...process.env};
-  delete env.ELECTRON_RUN_AS_NODE;
-  const app=await _electron.launch({executablePath:exe,args:[...(dev?[__dirname]:[]),'--user-data-dir='+path.join(work,'profile')],env});
+
+  const app=await launchDesktop({executablePath:exe,args:['--user-data-dir='+path.join(work,'profile')],env});
   let passed=false;
   try{
-    await app.evaluate(({dialog,BrowserWindow},folder)=>{
-      BrowserWindow.getAllWindows()[0].setSize(1480,940);
-      dialog.showOpenDialog=async(_,options)=>{
+    await app.configure(async ({files, window},folder)=>{
+      await window.resize(1480,940);
+      files.open=async(_,options)=>{
         if(options.title!=='Choose a parent folder for your project')throw Error('Unexpected catalog folder picker: '+options.title);
         return {canceled:false,filePaths:[folder]};
       };
-      dialog.showSaveDialog=async()=>({canceled:false,filePath:process.mainModule.require('node:path').join(folder,'exported-game')});
+      files.save=async()=>({canceled:false,filePath:require('node:path').join(folder,'exported-game')});
     },work);
     const page=await app.firstWindow(),errors=[];page.on('pageerror',e=>errors.push(e.message));
     const button=name=>page.getByRole('button',{name,exact:true}), field=name=>page.getByLabel(name,{exact:true});
@@ -53,7 +53,7 @@ async function verify(){
     await field('Player movement').selectOption('topdown');await button('Choose folder').click();
     await field('Room canvas').waitFor();
     const surface=await page.locator('canvas[data-studio-viewport="2d"]').elementHandle();
-    await button('Multi-Game Links').click();
+    await workflow(page,'Multi-Game Links');
     await page.getByText('Add scene',{exact:true}).click();
     for(const [name,type] of [['City','adventure'],['Bridge','sideview'],['Arena','platformfighter']]){
       await field('Scene name').fill(name);await field('Scene type').selectOption(type);await button('Create scene').click();
@@ -67,7 +67,7 @@ async function verify(){
     await button('Remove portal').waitFor();await button('Edit scene').click();
     await field('Adventure world map').waitFor();
     assert(await surface.evaluate(el=>el.isConnected&&el.getAttribute('aria-label')==='Adventure world map'),'The original canvas must host the campaign adapter.');
-    await button('Multi-Game Links').click();await field('Game scene').selectOption('bridge');await button('Edit scene').click();
+    await workflow(page,'Multi-Game Links');await field('Game scene').selectOption('bridge');await button('Edit scene').click();
     await field('Room canvas').waitFor();assert(await surface.evaluate(el=>el.isConnected&&el.getAttribute('aria-label')==='Room canvas'));
     const root=path.join(work,'Mixed Game'),python=dev?path.join(repo,'.venv/Scripts/python.exe'):path.join(path.dirname(exe),'resources/runtime/python.exe');
     const result=spawnSync(python,['-B','-c',[

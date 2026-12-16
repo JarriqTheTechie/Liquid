@@ -1,6 +1,7 @@
 import {useState, type ReactNode} from "react";
 import {AnimationDeleteControl,type AnimationUse} from "./AnimationDeletion";
 import {Icon} from "./Icon";
+import {WorkspaceInspector} from "./WorkspaceInspector";
 import "./clip-workbench.css";
 
 export type WorkbenchOptions = {
@@ -22,9 +23,9 @@ export function ClipWorkbench({options, library, artwork, transport, timeline, i
         <><div className="clip-stage-art">{artwork}</div>{transport}</>}
     </div>
     <section className="clip-timeline-pane animation-frames" aria-label="Timeline">{timeline}</section>
-    <aside className="clip-inspector-pane" aria-label={inspectorTitle}>
+    <WorkspaceInspector scope="animation"><aside className="clip-inspector-pane" aria-label={inspectorTitle}>
       <h3>{inspectorTitle}</h3>{inspector}
-    </aside>
+    </aside></WorkspaceInspector>
   </div></div>;
 }
 

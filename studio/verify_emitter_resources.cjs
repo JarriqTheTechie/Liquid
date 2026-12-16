@@ -2,8 +2,9 @@
 const assert=require("node:assert/strict"), fs=require("node:fs"), os=require("node:os"), path=require("node:path");
 const {setTimeout:delay}=require("node:timers/promises");
 const {values}=require("node:util").parseArgs({options:{dev:{type:"boolean"},exe:{type:"string"}}});
-const {_electron}=require("playwright-core");
-const repo=path.resolve(__dirname,".."), exe=values.dev?require("electron"):path.resolve(values.exe??path.join(repo,"dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe"));
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
+const {workflow}=require('./verify_navigation.cjs');
+const repo=path.resolve(__dirname,".."), exe=values.dev?developmentExecutable():path.resolve(values.exe??path.join(repo,"dist/Liquid-Windows-x64/Liquid.exe"));
 const templates=values.dev?path.join(repo,"engine/example"):path.join(path.dirname(exe),"resources/templates");
 const scratch=fs.mkdtempSync(path.join(os.tmpdir(),"studio-emitter-resource-"));
 const root=path.join(scratch,"game"),world=path.join(root,"scene-projects/world");
@@ -12,19 +13,19 @@ async function verify(){
   fs.cpSync(path.join(templates,"depot"),root,{recursive:true});fs.cpSync(path.join(templates,"adventure"),world,{recursive:true});
   fs.writeFileSync(path.join(root,"scene-catalog.json"),JSON.stringify({version:1,start:"home",scenes:[
     {id:"home",name:"Depot",project:".",starter:"depot"},{id:"world",name:"Campaign",project:"scene-projects/world",starter:"adventure"}]}));
-  const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;
-  const app=await _electron.launch({executablePath:exe,args:["--user-data-dir="+path.join(scratch,"profile"),...(values.dev?[__dirname]:[])],env});
+  const env={...process.env};
+  const app=await launchDesktop({executablePath:exe,args:["--user-data-dir="+path.join(scratch,"profile")],env});
   let passed=false;
   try{
     const page=await app.firstWindow();page.setDefaultTimeout(20000);
     const button=name=>page.getByRole("button",{name,exact:true});
     const field=name=>page.getByLabel(name,{exact:true});
     async function open(folder){
-      await app.evaluate(({dialog,BrowserWindow},target)=>{
-        dialog.showOpenDialog=async()=>({canceled:false,filePaths:[target]});
-        BrowserWindow.getAllWindows()[0].setContentSize(1440,860);
+      await app.configure(async ({files, window},target)=>{
+        files.open=async()=>({canceled:false,filePaths:[target]});
+        await window.resizeContent(1440,860);
       },folder);
-      await button("Open project").click();await button("Lighting & Particles").click();
+      await button("Open project").click();await workflow(page,"Lighting & Particles");
       await page.getByLabel("Rendering object").selectOption("emitters");await button("Add particle emitter").click();
     }
     await open(root);await field("Emission").selectOption("burst");await field("Particles in burst").fill("7");

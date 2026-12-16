@@ -4,12 +4,12 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { setTimeout: delay } = require("node:timers/promises");
 const { parseArgs } = require("node:util");
-const { _electron } = require("playwright-core");
+const {launchDesktop} = require('./verification/desktop.cjs');
 const { tab, workflow } = require("./verify_navigation.cjs");
 
 const { values } = parseArgs({ options: { exe: { type: "string" } } });
 const executablePath = path.resolve(values.exe ??
-  path.join(__dirname, "../dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe"));
+  path.join(__dirname, "../dist/Liquid-Windows-x64/Liquid.exe"));
 const sandbox = path.join(__dirname, ".pack");
 const button = (scope, name) => scope.getByRole("button", { name, exact: true });
 const field = (scope, name) => scope.getByLabel(name, { exact: true });
@@ -118,14 +118,14 @@ async function run() {
   fs.mkdirSync(sandbox, { recursive: true });
   const work = fs.mkdtempSync(path.join(sandbox, "verify-ladder-"));
   const env = { ...process.env, STUDIO_CODEX: path.join(work, "offline.exe") };
-  delete env.ELECTRON_RUN_AS_NODE;
+
   const project = path.join(work, "Built-in ladder proof");
   let app, passed = false;
   try {
-    app = await _electron.launch({ executablePath, env, args: ["--user-data-dir=" + path.join(work, "profile")], timeout: 45000 });
-    await app.evaluate(({ BrowserWindow, dialog }, directory) => {
-      BrowserWindow.getAllWindows()[0].setSize(1440, 900);
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] });
+    app = await launchDesktop({ executablePath, env, args: ["--user-data-dir=" + path.join(work, "profile")], timeout: 45000 });
+    await app.configure(async ({files, window}, directory) => {
+      await window.resize(1440, 900);
+      files.open = async () => ({ canceled: false, filePaths: [directory] });
     }, work);
     const page = await app.firstWindow();
     page.setDefaultTimeout(18000);
@@ -144,7 +144,7 @@ async function run() {
 
     await workflow(page, "Gameplay");
     await tab(page, "Mechanics", "Gameplay purposes").click();
-    const picker = page.getByRole("region", { name: "Mechanics", exact: true });
+    const picker = page.locator(".rule-wide").filter({has:page.getByRole("searchbox",{name:"Find mechanics"})});
     await field(picker, "Find mechanics").fill("Climbable ladder");
     await picker.locator(".rule-list").getByRole("button", { name: "Climbable ladder" }).click();
     await picker.getByRole("heading", { name: "Climbable ladder", exact: true }).waitFor();
@@ -159,11 +159,12 @@ async function run() {
     for (const [key, value] of Object.entries(placement)) assert.equal(ladder[key], value, key);
     assert.equal(room.mechanics.graphics?.[ladder.id], undefined);
 
-    await app.evaluate(({ dialog }, directory) => {
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [directory] });
+    await app.configure(async ({files, window}, directory) => {
+      files.open = async () => ({ canceled: false, filePaths: [directory] });
     }, project);
     await button(page, "Project browser").click();
     await button(page, "Open project").click();
+    await workflow(page,"Room");
     await canvas.waitFor();
     const tree = page.getByRole("navigation", { name: "Room tree", exact: true });
     if (!await tree.isVisible()) await button(page, "Show room tree").click();
@@ -188,10 +189,11 @@ async function run() {
       rect.y + (rect.height - room.height * scale) / 2 + (ladder.y + ladder.height / 2) * scale, {button:"right"});
     await button(viewport, "Clone object").click();
     const copyId = ladder.id + "-1";
-    await inspector.getByText(copyId, {exact:true}).waitFor();
+    if (!await inspector.isVisible()) await button(page,"Toggle inspector").click();
+    await inspector.locator("code").filter({hasText:new RegExp("^"+copyId+"$")}).waitFor();
     await canvas.press("Control+d");
     const secondCopyId = copyId + "-1";
-    await inspector.getByText(secondCopyId, {exact:true}).waitFor();
+    await inspector.locator("code").filter({hasText:new RegExp("^"+secondCopyId+"$")}).waitFor();
     await button(page, "Save project").click();
     const originalStageCount = room.mechanics.stages.length;
     const savedStages = (await savedLadder(page, project, roomFile, originalStageCount + 2)).room.mechanics.stages;

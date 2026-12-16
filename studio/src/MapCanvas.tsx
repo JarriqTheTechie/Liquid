@@ -17,7 +17,7 @@ import type {AnimationPreview} from "./RigPanel";
 import {drawRegion} from "./atlas";
 import {drawPolygon} from "./polygonArt";
 import {editableColliderPose,editableEntityPose} from "./roomPhysics";
-import {colliderFrame,gameCameraFrame,resizeCollider,resizeMechanic,storyMarker} from "./roomCanvasGeometry";
+import {captureStartingFrame,colliderFrame,gameCameraFrame,resizeCollider,resizeMechanic,storyMarker} from "./roomCanvasGeometry";
 import {previewSceneBranches} from "./sceneBranches";
 import {drawRig, posedParts} from "./rig";
 import {connectTerrain} from "./terrain";
@@ -195,6 +195,7 @@ type Props = {
   message: (s: string) => void;
   storyRoom?: StoryRoom;
   onStoryCommit?: (room:StoryRoom)=>void;
+  onStartingView?: (frame:Frame|null)=>void;
   sceneIds?:string[];
   storyPlacement?:Placement|null;
   crossingPreview?:string;
@@ -255,6 +256,8 @@ export function MapCanvas(p: Props) {
     [guides, setGuides] = useState(true),
     [cursor, setCursor] = useState<XY>({ x: 0, y: 0 });
   const { scene } = p;
+  const freeCamera=p.project.config.starter==="empty-2d";
+  const customView=freeCamera?!!(p.doc.world2d.camera?.position || p.doc.world2d.camera?.zoom!==undefined):!!p.storyRoom?.startingCamera;
   const sceneActive = !!scene;
   const camera = scene?.camera;
   const { width: roomWidth, height: roomHeight } = p.doc;
@@ -284,6 +287,15 @@ export function MapCanvas(p: Props) {
       center: { x: (dim.w / 2 - next.x) / next.z, y: (dim.h / 2 - next.y) / next.z },
       z: next.z,
     });
+  }
+  const startingFrame=captureStartingFrame(freeCamera,{x:(dim.w/2-view.x)/view.z,y:(dim.h/2-view.y)/view.z},
+    {x:dim.w/view.z,y:dim.h/view.z});
+  const aspectLabel=freeCamera?"16:9":"7:4";
+  function setStartingView(reset:boolean) {
+    p.onStartingView?.(reset?null:startingFrame);
+    if(scene?.selection?.kind==="shot")scene.onSelect(null);
+    setCameraFrame(true);
+    p.message(reset?"Default starting view restored.":"Starting view set.");
   }
   const candidate=p.storyPlacement?.kind==="crossing"&&p.storyPlacement.near?cursor:null;
   const frameView = (full = false) => {
@@ -1374,13 +1386,19 @@ export function MapCanvas(p: Props) {
             onClick={()=>scene.onLayersChange?.({...scene.layers,[id]:!scene.layers[id]})}><Icon name={icon}/></button>)}
           {gridToggle}
           <button type="button" className={"iconbtn "+(cameraFrame?"on":"")} aria-label="Show game camera frame"
-            aria-pressed={cameraFrame} title="Show game camera frame at spawn or for the selected shot" onClick={()=>setCameraFrame(!cameraFrame)}><Icon name="fit"/></button>
+            aria-pressed={cameraFrame} title="Show the starting camera frame or the selected shot" onClick={()=>setCameraFrame(!cameraFrame)}><Icon name="fit"/></button>
         </div> : <>
           <span className="grow" />
           {gridToggle}
           <button className={"iconbtn " + (guides ? "on" : "")} title="Toggle object bounds"
             onClick={() => setGuides(!guides)}><Icon name="visible" /></button>
         </>}
+        {scene && p.onStartingView && <div className="scene-tool-group" role="group" aria-label="Starting camera">
+          <button type="button" className="scene-text-button room-set-starting-view" disabled={!dim.w||!dim.h}
+            title={"Use the "+aspectLabel+" guide as the opening game camera"} onClick={()=>setStartingView(false)}><Icon name="fit" size={14}/>Set starting view</button>
+          {customView && <button type="button" className="scene-text-button" title="Restore the default opening game camera"
+            onClick={()=>setStartingView(true)}>Reset starting view</button>}
+        </div>}
       </div>
       {scene?.assetPlacement ? <div className="canvas-instruction">
         <span role="status">Click the scene to place {scene.assetPlacement.file.split("/").pop()}.</span>
@@ -1419,6 +1437,8 @@ export function MapCanvas(p: Props) {
           onContextMenu={event => openObjectMenu(event, scene ? pickScene(p.doc, point(event)) : null)}
         />
         {scene && <MapDrawingSurface view={view}/>}
+        {scene && p.onStartingView && <div className="room-starting-guide" role="img" aria-label={aspectLabel+" starting view guide"}
+          style={{width:startingFrame.width*view.z,height:startingFrame.height*view.z}}><span>Starting view · {aspectLabel}</span></div>}
         {scene?.onDuplicate && <div className="viewport-object-menu" ref={objectMenu} popover="auto"
           role="group" aria-label="Object actions"
           onKeyDown={event => {

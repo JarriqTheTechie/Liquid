@@ -4,6 +4,7 @@ import { clone, errorText, invoke, uid } from "./data";
 import { CheckField } from "./StoryRoom";
 import { ChoiceField, FlagField, flagName, type FlagChoices } from "./StoryChoices";
 import { revealAfterNavigation } from "./TaskDisclosure";
+import {WorkspaceInspector} from "./WorkspaceInspector";
 import {interactionUses, RemoveStoryRecord, sequenceUses} from "./StoryRemoval";
 import { newConversation, textAt, type Conversation, type Story, type StoryDraft, type StoryNode, type TextField } from "./storyData";
 
@@ -419,20 +420,19 @@ function DialogueGraph({
   );
 }
 
-function ConversationEditor({conversationId,conversation,update,flags,activity}:{
+function ConversationEditor({conversationId,conversation,update,flags,activity,onSelection}:{
   conversationId:string; conversation:Conversation; update:(apply:(previous:Conversation)=>Conversation)=>void; flags:FlagChoices; activity:(running:boolean)=>void;
+  onSelection:(selection:string)=>void;
 }) {
   const [selection,setSelection] = useState<TextField[]>([]);
   const [focusedNode,setFocusedNode] = useState(conversation.start);
   const ids=Object.keys(conversation.nodes);
   const activeNode = ids.includes(focusedNode) ? focusedNode : conversation.start;
+  const properties=useRef<HTMLDivElement>(null);
+  useEffect(()=>onSelection(conversationId+" / "+activeNode),[conversationId,activeNode,onSelection]);
   function edit(action:(draft:Conversation)=>void) {update(previous=>{const next=clone(previous);action(next);return next;});}
   function focusNodeCard(id: string) {
     setFocusedNode(id);
-    const el = document.querySelector<HTMLElement>(
-      '.story-workspace:not([hidden]) section.story-card[aria-label="' + CSS.escape(id) + '"]',
-    );
-    el?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
   function addDialogueNode() {
     const newId = uid("line", ids);
@@ -456,21 +456,20 @@ function ConversationEditor({conversationId,conversation,update,flags,activity}:
       value={selection.some(other=>fieldKey(other)===fieldKey(field))} change={value=>select(field,value)}/>;
   }
   function nodeUses(id:string) {
-    const prefix = ".story-workspace:not([hidden]) ";
-    const focus = (selector: string) => revealAfterNavigation(() => document.querySelector<HTMLElement>(prefix + selector));
+    const focus = (selector: string) => revealAfterNavigation(() => properties.current?.querySelector<HTMLElement>(selector));
     return [
       ...(conversation.start===id ? [{label:"Starting node",open:()=>focus('[aria-label="Starting node"]')}] : []),
       ...Object.entries(conversation.nodes).flatMap(([from,node]) => {
         if (from===id) return [];
         const section = 'section[aria-label="' + CSS.escape(from) + '"] ';
         return [
-          ...(node.next===id ? [{label:"Next node from "+from,open:()=>focus(section + '[aria-label="Next node"], ' +
-            prefix + section + '[aria-label="If no choices are available"]')}] : []),
+          ...(node.next===id ? [{label:"Next node from "+from,open:()=>{setFocusedNode(from);focus(section + '[aria-label="Next node"], ' +
+            section + '[aria-label="If no choices are available"]');}}] : []),
           ...(node.choices??[]).flatMap((choice,index)=>choice.next===id ? [{
             label:"Choice · "+from+" / "+choice.text,
-            open:()=>revealAfterNavigation(()=>document.querySelectorAll<HTMLElement>(
-              prefix + section + '[aria-label="Choice destination"]',
-            )[index]),
+            open:()=>{setFocusedNode(from);revealAfterNavigation(()=>properties.current?.querySelectorAll<HTMLElement>(
+              section + '[aria-label="Choice destination"]',
+            )[index]);},
           }] : []),
         ];
       }),
@@ -485,12 +484,12 @@ function ConversationEditor({conversationId,conversation,update,flags,activity}:
       onAddNode={addDialogueNode}
     />
     <div className="story-columns">
-      <div className="story-stack">
+      <WorkspaceInspector scope="conversations"><div ref={properties} className="story-stack">
         <div className="story-action-row">
           <ChoiceField label="Starting node" value={conversation.start} options={ids} nameOf={id=>lineLabel(conversation.nodes[id])} change={start=>edit(draft=>{draft.start=start;})}/>
           <button onClick={addDialogueNode}>Add dialogue node</button>
         </div>
-        {Object.entries(conversation.nodes).map(([id,node])=><section
+        {Object.entries(conversation.nodes).filter(([id])=>id===activeNode).map(([id,node])=><section
           className={"story-card" + (activeNode === id ? " gp-focused-card" : "")}
           aria-label={id}
           key={id}
@@ -522,7 +521,7 @@ function ConversationEditor({conversationId,conversation,update,flags,activity}:
             choices.push({id:uid("choice",Object.values(draft.nodes).flatMap(other=>other.choices?.map(option=>option.id)??[])),text:"Continue",next:null});
           })}>Add choice</button>
         </section>)}
-      </div>
+      </div></WorkspaceInspector>
       <div className="story-stack">
         <BranchPreview conversation={conversation} flagChoices={flags}/>
         <TextDraft conversation={conversation} selected={selection.filter(field=>textAt(conversation,field)!==undefined)} update={update} activity={activity}/>
@@ -531,8 +530,9 @@ function ConversationEditor({conversationId,conversation,update,flags,activity}:
   </>;
 }
 
-export function StoryConversations({story,change,flags,activity,openSequence,openInteraction,conversationRequest}:{
+export function StoryConversations({story,change,flags,activity,openSequence,openInteraction,conversationRequest,onSelection}:{
   story:Story;change:(edit:(draft:Story)=>void)=>void;flags:FlagChoices;activity:(running:boolean)=>void;
+  onSelection:(selection:string)=>void;
   openSequence?:(id:string)=>void;openInteraction?:(room:string,id:string)=>void;
   conversationRequest?:{id:string;nonce:number};
 }) {
@@ -558,7 +558,7 @@ export function StoryConversations({story,change,flags,activity,openSequence,ope
       {conversation&&<RemoveStoryRecord label="Remove conversation" uses={used}
         remove={()=>change(draft=>{delete draft.conversations[id];})}/>}
     </div>
-    {conversation&&<ConversationEditor key={id} conversationId={id} conversation={conversation} flags={flags} activity={activity} update={apply=>change(draft=>{
+    {conversation&&<ConversationEditor key={id} conversationId={id} conversation={conversation} flags={flags} activity={activity} onSelection={onSelection} update={apply=>change(draft=>{
       if(!Object.hasOwn(draft.conversations,id)) throw Error("This conversation was removed.");
       draft.conversations[id]=apply(draft.conversations[id]);
     })}/>}

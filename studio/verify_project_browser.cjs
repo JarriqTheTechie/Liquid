@@ -1,24 +1,22 @@
+const {PNG, pngFromBgra, cropPng} = require('./verification/images.cjs');
 // Verify first launch and a returning user's library against the real Studio renderer.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { parseArgs } = require('node:util');
-const { _electron } = require('playwright-core');
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
 
 const { values } = parseArgs({ options: { dev: { type: 'boolean' }, exe: { type: 'string' }, screenshots: { type: 'string' } } });
-const executablePath = path.resolve(values.exe ?? path.join(__dirname, values.dev
-  ? 'node_modules/electron/dist/electron.exe' : '../dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe'));
+const executablePath = path.resolve(values.exe ?? (values.dev ? developmentExecutable() : path.join(__dirname,'../dist/Liquid-Windows-x64/Liquid.exe')));
 const button = (scope, name) => scope.getByRole('button', { name, exact: true });
 const field = (scope, name) => scope.getByLabel(name, { exact: true });
-const preview = page => page.getByRole('figure', { name: 'Project preview', exact: true });
+const firstProject = page => page.getByRole('button', {name:/^Create a platformer/});
 const tab = (page, name) => page.getByRole('tab', { name, exact: true });
 
 async function resize(app, page, width, height) {
-  await app.evaluate(({ BrowserWindow }, {width, height}) => {
-    const win = BrowserWindow.getAllWindows()[0];
-    if (win.isMaximized()) win.unmaximize();
-    win.setContentSize(width, height);
+  await app.configure(async ({files, window}, {width, height}) => {
+    await window.resizeContent(width, height);
   }, {width, height});
   await page.waitForFunction(size => innerWidth === size.width && innerHeight === size.height, {width, height});
 }
@@ -39,10 +37,10 @@ async function shot(page, name) {
 }
 
 async function expectPreview(page, project, kind) {
-  const figure = preview(page);
-  await figure.locator('.preview-title').filter({hasText: project.name}).waitFor();
-  assert.equal((await figure.locator('.preview-title').innerText()).trim(), project.name);
-  assert.equal((await figure.locator('.preview-path').innerText()).trim(), project.path);
+  const figure = page.getByTitle(project.path,{exact:true});
+  await figure.waitFor();
+  assert.equal((await figure.locator('strong').innerText()).trim(), project.name);
+  assert.equal(await figure.getAttribute('aria-description'), project.path);
   await figure.locator('[data-cover-kind="' + kind + '"]').waitFor();
   if (kind === 'title') {
     assert.equal(await figure.locator('img:visible').count(), 0, 'The title card should replace missing or invalid artwork');
@@ -54,7 +52,7 @@ async function expectPreview(page, project, kind) {
 
 async function checkFrame(page, state) {
   const primary = state === 'new' ? button(page, 'Create from starter') :
-    state === 'fresh' ? button(page, 'Create a platformer') : page.getByRole('region', {name: 'Recent projects'}).locator('.project-row').first();
+    state === 'fresh' ? firstProject(page) : page.getByRole('region', {name: 'Recent projects'}).locator('.project-row').first();
   const size = await page.evaluate(async () => {
     await document.fonts.ready;
     const home = document.querySelector('.home');
@@ -72,8 +70,9 @@ async function checkFrame(page, state) {
     assert(right && right.x >= left.x + left.width && Math.abs(left.y - right.y) < 3, 'Starter actions should align side by side');
     assert(await button(page, 'Create from idea').isVisible());
   } else {
-    const panel = await preview(page).boundingBox(), action = await primary.boundingBox();
-    assert(panel && panel.x >= action.x + action.width - 1 && panel.width > 150 && panel.height > 60, 'The preview should be beside the project choices');
+    const cover=state==='fresh'?page.locator('.first-project .project-cover'):primary.locator('.project-cover');
+    const panel=await cover.boundingBox();
+    assert(panel && panel.x>=0 && panel.width>=32 && panel.height>=32,'The project choice needs a visible cover');
     assert(panel.x + panel.width <= size.w + 1 && panel.y >= 0 && panel.y + panel.height <= size.browserBottom + 1,
       'The preview must fit above the status bar');
   }
@@ -95,13 +94,12 @@ async function verify() {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-project-browser-'));
   const profile = path.join(work, 'profile');
   const env = { ...process.env, STUDIO_CODEX: path.join(work, 'offline.exe') };
-  delete env.ELECTRON_RUN_AS_NODE;
+
   const args = ['--user-data-dir=' + profile];
-  if (values.dev) args.push(__dirname);
   const errors = [];
   let app;
   async function launch() {
-    app = await _electron.launch({ executablePath, args, env });
+    app = await launchDesktop({ executablePath, args, env });
     const page = await app.firstWindow();
     page.setDefaultTimeout(15000);
     page.on('pageerror', error => errors.push(error.message));
@@ -110,32 +108,27 @@ async function verify() {
 
   try {
     let page = await launch();
-    await app.evaluate(({ BrowserWindow, dialog }, work) => {
-      const win = BrowserWindow.getAllWindows()[0];
-      if (win.isMaximized()) win.unmaximize();
-      win.setContentSize(980, 650);
+    await app.configure(async ({files, window}, work) => {
+      await window.resizeContent(980, 650);
       let first = true;
-      dialog.showOpenDialog = async () => {
+      files.open = async () => {
         if (first) { first = false; return { canceled: true, filePaths: [] }; }
         return { canceled: false, filePaths: [work] };
       };
     }, work);
-    const start = button(page, 'Create a platformer');
+    const start = firstProject(page);
     await start.waitFor();
     const box = await start.boundingBox();
     assert(box && box.y >= 0 && box.y + box.height <= 650, 'The first-run action must fit in the smallest window');
     assert(await button(page, 'Open project').isVisible());
-    const examples = field(page, 'Example projects');
+    const examples = page.getByRole('region',{name:'Example projects'});
     if (await examples.count()) {
-      const section = page.locator('details[data-task-section="Example projects"]');
-      assert.equal(await section.evaluate(el => el.open), false);
-      await examples.press('Enter');
-      assert(await section.getByRole('button').first().isVisible());
-      await section.getByRole('button').first().focus();
-      assert.equal(await preview(page).locator('.preview-title').innerText(),'Bellhop on the Breeze');
-      await examples.press('Enter');
+      const example=examples.getByRole('button').first();
+      await example.focus();
+      assert(await example.locator('.project-cover').isVisible());
+      assert(await example.evaluate(el=>el===document.activeElement));
     }
-    await preview(page).locator('img').evaluate(image => image.decode());
+    await page.locator('.first-project img').evaluate(image => image.decode());
     await checkSizes(app, page, 'fresh');
     await tab(page, 'Open').focus();
     await page.keyboard.press('End');
@@ -148,11 +141,12 @@ async function verify() {
     const dialog = page.getByRole('dialog', { name: 'Create project' });
     const name = field(dialog, 'Project name');
     assert(await name.evaluate(el => el === document.activeElement));
-    await name.press('Shift+Tab');
+    const starter=field(dialog,'Starter');
+    await starter.press('Shift+Tab');
     assert(await button(dialog, 'Choose folder').evaluate(el => el === document.activeElement));
     await page.keyboard.press('Tab');
-    assert(await name.evaluate(el => el === document.activeElement));
-    assert.equal(await field(dialog, 'Starter').isVisible(), false);
+    assert(await starter.evaluate(el => el === document.activeElement));
+    assert(await starter.isVisible());
     await name.fill('First platformer');
     await button(dialog, 'Choose folder').click();
     assert.equal(await name.inputValue(), 'First platformer', 'Cancelling the directory picker should preserve the draft');
@@ -167,10 +161,9 @@ async function verify() {
     await button(page, 'Play').waitFor();
     await button(page, 'Project browser').click();
     await page.getByRole('heading', {name: 'Recent projects'}).waitFor();
-    assert.equal(await button(page, 'Create a platformer').count(), 0);
+    assert.equal(await firstProject(page).count(), 0);
     await page.getByRole('tab', { name: 'New', exact: true }).click();
     await button(page, 'Create from Depot').click();
-    await field(dialog, 'Starter and art style').press('Enter');
     assert.equal(await field(dialog, 'Starter').inputValue(), 'depot');
     await field(dialog, 'Art profile').selectOption('vector');
     await button(dialog, 'Cancel').click();
@@ -202,15 +195,14 @@ async function verify() {
     page = await launch();
     await page.getByRole('heading', {name: 'Recent projects'}).waitFor();
     const list = page.getByRole('region', {name: 'Recent projects'});
-    assert.equal(await list.locator('.project-row:visible').count(), 4);
+    assert.equal(await list.locator('.project-row:visible').count(), 6);
     const rows = list.locator('.project-row');
     const first = await expectPreview(page,recent[0],'custom');
     const originalSize = await first.locator('img').evaluate(im => [im.naturalWidth,im.naturalHeight]);
     assert.deepEqual(originalSize, [originalCover.readUInt32BE(16),originalCover.readUInt32BE(20)]);
     await checkSizes(app,page,'returning');
-    if (await field(page,'Example projects').count()) {
-      const exampleSection = page.locator('details[data-task-section="Example projects"]');
-      await field(page,'Example projects').press('Enter');
+    const exampleSection=page.getByRole('region',{name:'Example projects'});
+    if (await exampleSection.count()) {
       for (const row of await exampleSection.locator('.project-row').all()) {
         const folder = await row.getAttribute('title');
         if (fs.existsSync(path.join(folder,'cover.png'))) continue;
@@ -218,7 +210,6 @@ async function verify() {
         await expectPreview(page, {path:folder, name:await row.locator('strong').innerText()}, 'example');
         break;
       }
-      await field(page,'Example projects').press('Enter');
     }
     await rows.nth(0).focus();
     await page.keyboard.press('Tab');
@@ -240,11 +231,8 @@ async function verify() {
     await rows.nth(0).click();
     await field(page,'Room canvas').waitFor();
     assert.equal(await button(page,'Project').innerText(),recent[0].name);
-    const replacement = await app.evaluate(({nativeImage}) => {
-      const bytes = Buffer.alloc(71 * 193 * 4, Buffer.from([34,112,205,255]));
-      return nativeImage.createFromBitmap(bytes,{width:71,height:193}).toPNG().toString('base64');
-    });
-    fs.writeFileSync(cover,Buffer.from(replacement,'base64'));
+    const replacement = pngFromBgra(Buffer.alloc(71 * 193 * 4, Buffer.from([34,112,205,255])),71,193);
+    fs.writeFileSync(cover,replacement);
     await button(page,'Project browser').click();
     const updated = await expectPreview(page,recent[0],'custom');
     const artwork = updated.locator('img');
@@ -254,16 +242,16 @@ async function verify() {
     });
     assert.deepEqual([geometry.w,geometry.h],[71,193], 'Returning must load the replacement cover');
     assert(geometry.fit === 'contain' || Math.abs(geometry.ratio - 71/193) < .01, 'Portrait covers must preserve their proportions and fit in the panel');
-    const rendered = await artwork.screenshot({scale:'css'});
-    const [sourcePixel, renderedPixel] = await app.evaluate(({nativeImage}, images) => images.map(encoded => {
-      const image = nativeImage.createFromBuffer(Buffer.from(encoded, 'base64'));
-      const {width,height} = image.getSize();
-      return [...image.crop({x:Math.floor(width/2),y:Math.floor(height/2),width:1,height:1}).toBitmap()];
-    }), [replacement,rendered.toString('base64')]);
+    const rendered = PNG.sync.read(await updated.locator('.project-cover').screenshot({scale:'css'}));
+    const pixel=(png,x)=>[...cropPng(png,{x,y:Math.floor(png.height/2),width:1,height:1}).data];
+    const source=PNG.sync.read(replacement),sourcePixel=pixel(source,Math.floor(source.width/2));
+    const renderedPixel=pixel(rendered,Math.floor(rendered.width/2));
     assert.deepEqual(renderedPixel,sourcePixel,'The preview should display the replacement artwork');
+    assert.notDeepEqual(pixel(rendered,Math.floor(rendered.width/5)),sourcePixel,
+      'A portrait cover must fit fully inside a landscape project row');
 
-    await field(list, 'More recent projects').press('Enter');
-    assert.equal(await list.locator('.project-row:visible').count(), 6);
+    await page.getByRole('searchbox',{name:'Find a project'}).fill('Recent game 6');
+    assert.equal(await list.locator('.project-row:visible').count(), 1);
     const older = list.getByRole('button', { name: /Recent game 6/ });
     await older.focus();
     await expectPreview(page,recent[5],'title');

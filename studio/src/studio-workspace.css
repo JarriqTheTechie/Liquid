@@ -1,0 +1,100 @@
+:root {
+  --studio-chrome:light-dark(#f2f3f4,#202225);
+  --deep:light-dark(#e9ebed,#191b1e);
+  --side:light-dark(#f5f6f7,#222428);
+  --panel:light-dark(#fff,#292c30);
+  --input:light-dark(#fff,#1e2023);
+  --control:light-dark(#f2f3f4,#303338);
+  --hover:light-dark(#e8eaed,#363a40);
+  --line:light-dark(#d9dcdf,#383c42);
+  --outline:light-dark(#969da4,#636970);
+  --ink:light-dark(#202428,#eceef0);
+  --muted:light-dark(#555d64,#b6bdc3);
+  --faint:light-dark(#656c73,#a1a8af);
+  --teal:light-dark(#216c60,#77c6b5);
+  --on-accent:light-dark(white,#102b26);
+  --accent-hover:light-dark(#17594f,#97d8ca);
+  --selected:light-dark(#e1efea,#263d38);
+  --selected-line:light-dark(#90b8ab,#4c7469);
+  --selected-ink:light-dark(#195f53,#b2e1d6);
+  --hardware-sheen:transparent;
+  --input-inset:none;
+}
+.workflow-shell .wf-project-name::before {display:none}
+.app.studio-redesign,.app.adventure {min-width:0}
+.wf-surface-name {font-size:13px;font-weight:600;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.app .workflow-shell .wf-ask {display:inline-flex;align-items:center;gap:6px;padding:0 8px;color:var(--ink)}
+.app .workflow-shell .wf-play {text-transform:none;letter-spacing:normal;box-shadow:none}
+.app .editor-layout .editor-left {display:flex;flex-direction:column;min-height:0;border-inline-end:1px solid var(--line)}
+.studio-project-navigation {flex:0 1 auto;overflow:auto;min-height:90px;max-height:53%;padding:6px}
+.studio-workspace-list {display:grid;grid-template-columns:1fr;gap:1px}
+.studio-workspace-list button {display:flex;align-items:center;gap:9px;border:0;box-shadow:none;text-align:start;justify-content:flex-start;padding:4px 8px;min-height:26px;background:transparent;color:var(--muted);font-size:12px}
+.studio-workspace-list button:hover:not(:disabled) {background:var(--hover);color:var(--ink)}
+.studio-workspace-list button[aria-current=page] {color:var(--selected-ink);background:var(--selected);font-weight:650}
+.studio-workspace-list button svg {flex-shrink:0}
+.studio-sidebar-tabs {padding:3px 8px;border-block:1px solid var(--line)}
+.studio-sidebar-content {flex:1;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.studio-sidebar-content > .floating-dock {flex:1;min-height:0}
+.studio-sidebar-content[data-current=Hierarchy] > [data-dock-home=assets],
+.studio-sidebar-content[data-current=Files] > :is([data-dock-home=tree],.editor-tutorial) {display:none}
+.studio-sidebar-content > .editor-tutorial {flex:0 1 42%;min-height:0;overflow:auto}
+.app .editor-layout[data-central=true] .room-editor-task.workspace-shell-split {display:flex;flex-direction:column}
+.app .editor-layout[data-central=true] .workspace-nav-rail {display:flex;flex-flow:row wrap;align-items:center;width:auto;padding:3px 8px;background:var(--panel);border:0;border-bottom:1px solid var(--line);flex:none;gap:4px}
+.app .editor-layout[data-central=true] .workspace-nav-rail .workspace-rail-section {display:contents}
+.app .editor-layout[data-central=true] .workspace-nav-rail :is(.workspace-rail-heading,.workspace-rail-footer) {display:none}
+.app .editor-layout[data-central=true] .workspace-nav-rail .wf-purpose-tabs {display:flex;flex-direction:row;flex-wrap:wrap}
+.app .editor-layout[data-central=true] .workspace-nav-rail .wf-purpose-tabs button {width:auto;padding:4px 8px}
+.app .workspace-main-stage {min-height:0;flex:1}
+.app :is(.scene-pane-heading b,.editor-assets > header h2,.floating-dock-heading,.editor-task-heading strong,.adv-pane-title h2,.section-head) {text-transform:none;letter-spacing:normal}
+.app :is(button,summary,a,input,select,textarea,[tabindex]):focus-visible {outline:2px solid var(--teal);outline-offset:-2px}
+.app .author-back.context-author,.app .adv-overlay.context-author {
+  position:absolute;inset:44px 0 0 auto;width:min(450px,95vw);max-width:100%;display:flex;align-items:stretch;
+  padding:0;background:var(--panel);border-left:1px solid var(--line);box-shadow:-6px 0 20px var(--shadow);z-index:16
+}
+.context-author > :is(.author-modal,.adv-draft) {width:100%;height:100%;max-height:100%;margin:0;border:0;border-radius:0;box-shadow:none;overflow:auto}
+.studio-art-library {display:flex;flex-direction:column;gap:8px;min-height:0}
+.studio-library-grid {display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:6px;overflow:auto}
+.studio-library-grid button {display:grid;grid-template-rows:56px auto;min-width:0;align-items:center;justify-items:center;background:var(--panel);padding:4px;box-shadow:none}
+.studio-library-grid img {max-width:100%;max-height:54px;object-fit:contain}
+.studio-library-grid span {width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px}
+.studio-library-grid button[aria-pressed=true] {border-color:var(--teal);background:var(--selected)}
+.studio-art-library .studio-sheet-settings {border-block:1px solid var(--line);padding:6px 0}
+.studio-sheet-settings .sheet-dimensions {display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.room-selection-inspector {display:contents}
+.context-inspector-target:empty,.context-inspector-target:not(:empty) + .room-selection-inspector {display:none}
+.context-inspector-target {min-width:0;overflow:auto;flex:1;padding:12px;background:var(--side)}
+[data-floating-dock=inspector]:has(.context-inspector-target:not(:empty)) > .floating-dock-header {position:static;inset:auto;pointer-events:auto;background:var(--panel);border-bottom:1px solid var(--line)}
+[data-floating-dock=inspector]:has(.context-inspector-target:not(:empty)) > .floating-dock-header .floating-dock-heading {opacity:1}
+.context-inspector-target :is(.clip-inspector-pane,.art-form,.audio-card) {max-height:none;min-width:0;width:100%;padding:0;border:0;background:transparent;box-shadow:none;overflow:visible}
+.context-inspector-target :is(.audio-mixer-buses,.audio-card-head,.art-preview-heading,.story-fields) {display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.context-inspector-target .art-preview-heading {overflow-wrap:anywhere}
+.story-columns:has(> .story-stack:only-child) {grid-template-columns:1fr}
+.context-inspector-target .story-card {border:0;margin:0;padding:6px 0;background:transparent}
+.context-inspector-target .story-choice {border-top:1px solid var(--line)}
+.context-inspector-target .story-action-row {flex-wrap:wrap}
+.context-inspector-target :is(input,select,textarea) {max-width:100%;min-width:0}
+.context-inspector-target .studio-sheet-settings {margin-top:15px;padding-top:10px;border-top:1px solid var(--line)}
+.context-inspector-target .studio-sheet-settings output {display:block;margin-block:8px}
+.art-layout:not(:has(> .art-form)) {display:flex}
+.art-layout > .art-stage {flex:1;min-width:0}
+.clip-workbench:not(:has(> .clip-inspector-pane)) {
+  grid-template:minmax(200px,1fr) auto / var(--clip-rail) minmax(0,1fr);
+  grid-template-areas:"library stage" "library timeline"
+}
+.story-workspace:not([hidden]):has(.wm-graph-wrap) {display:flex;flex-direction:column}
+.wm-graph-wrap {display:flex;flex-direction:column;min-height:0;flex:1}
+.wm-graph-wrap .wm-graph-canvas {flex:1;min-height:280px;max-height:none}
+.adv-sound-library,.adv-dialogue-preview {padding:16px;overflow:auto;color:var(--ink)}
+.adv-sound-library header,.adv-sound {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.adv-sound-library header h2 {font-size:16px;margin:0}
+.adv-sound-library .field {max-width:400px}
+.adv-sound {padding:8px 0;border-top:1px solid var(--line)}
+.adv-sound audio {min-width:0;max-width:100%;height:36px}
+.adv-dialogue-preview section {max-width:680px}
+.adv-dialogue-preview button {display:grid;gap:4px;text-align:start;margin:5px 0;padding:8px 12px}
+@media(max-width:1099px) {
+  .editor-dock-controls {display:none!important}
+  .app .editor-layout {grid-template-rows:minmax(0,1fr)}
+  .app .editor-layout > :is(.editor-center,.editor-left,.editor-right) {grid-row:1}
+  .wf-play-target {display:none}
+}

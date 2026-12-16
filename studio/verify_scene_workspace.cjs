@@ -6,8 +6,8 @@ const path = require('node:path');
 const {spawnSync} = require('node:child_process');
 const {setTimeout: delay} = require('node:timers/promises');
 const {parseArgs} = require('node:util');
-const {_electron} = require('playwright-core');
-const {projectAction, tab, workflow} = require('./verify_navigation.cjs');
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
+const {projectAction, tab, workflow, sidebarTab} = require('./verify_navigation.cjs');
 
 const {values} = parseArgs({options: {
   dev: {type: 'boolean'},
@@ -26,8 +26,8 @@ const {values} = parseArgs({options: {
   'animation-project': {type: 'string'},
 }});
 const repo = path.resolve(__dirname, '..');
-const executable = values.dev ? require('electron') : path.resolve(values.exe ?? path.join(
-  repo, 'dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe',
+const executable = values.dev ? developmentExecutable() : path.resolve(values.exe ?? path.join(
+  repo, 'dist/Liquid-Windows-x64/Liquid.exe',
 ));
 const button = (scope, name) => scope.getByRole('button', {name, exact: true});
 const field = (scope, name) => scope.getByLabel(name, {exact: true});
@@ -132,15 +132,23 @@ async function verifyInspectorSpacing(inspector) {
   await verifyButtonGaps(controls, 6, 'Hovered scene inspector');
 }
 
-async function verifyTreeGeometry(tree, longName, longAsset) {
-  const metrics = await tree.evaluate((nav, assetFile) => {
+async function verifyTreeGeometry(page, tree, longName, longAsset) {
+  await sidebarTab(page,"Files");
+  const assetMetrics=await page.getByRole("region",{name:"Files & Sprites",exact:true}).evaluate((assets,assetFile)=>{
+    const dock=assets.closest('.editor-left');
+    const dockRight=dock.getBoundingClientRect().left+dock.clientLeft+dock.clientWidth;
+    const list=assets.querySelector('.editor-asset-files');
+    const label=[...list.querySelectorAll('button')].find(row=>row.title===assetFile)?.lastElementChild;
+    return {edges:[assets,assets.querySelector('header')].map(pane=>dockRight-pane.getBoundingClientRect().right),
+      overflow:list.scrollWidth-list.clientWidth,
+      truncated:!!label && label.scrollWidth>label.clientWidth && getComputedStyle(label).textOverflow==='ellipsis'};
+  },longAsset);
+  await sidebarTab(page,"Hierarchy");
+  const metrics = await tree.evaluate(nav => {
     const bounds = nav.getBoundingClientRect();
     const dock = nav.closest('.editor-left');
     const dockRight = dock.getBoundingClientRect().left + dock.clientLeft + dock.clientWidth;
     const heading = nav.querySelector('.scene-pane-heading');
-    const assets = dock.querySelector('.editor-assets');
-    const assetList = assets.querySelector('.editor-asset-files');
-    const assetLabel = Array.from(assetList.querySelectorAll('button')).find(row => row.title === assetFile)?.lastElementChild;
     const rows = Array.from(nav.querySelectorAll('.scene-tree-row'), row => {
       const icon = row.firstElementChild.getBoundingClientRect();
       const label = row.lastElementChild;
@@ -160,15 +168,13 @@ async function verifyTreeGeometry(tree, longName, longAsset) {
     });
     const actions = nav.closest('[data-floating-dock]').querySelectorAll(':scope > .floating-dock-header .floating-dock-actions button');
     return {rows, headingMargin: dockRight - actions[actions.length - 1].getBoundingClientRect().right,
-      rightEdges: [nav, heading, assets, assets.querySelector('header')].map(pane => dockRight - pane.getBoundingClientRect().right),
-      assetOverflow: assetList.scrollWidth - assetList.clientWidth,
-      assetTruncated: !!assetLabel && assetLabel.scrollWidth > assetLabel.clientWidth && getComputedStyle(assetLabel).textOverflow === 'ellipsis',
+      rightEdges: [nav, heading].map(pane => dockRight - pane.getBoundingClientRect().right),
       overflow: nav.parentElement.scrollWidth - nav.parentElement.clientWidth};
-  }, longAsset);
-  assert(metrics.rightEdges.every(inset => inset >= -1 && inset <= 20),
+  });
+  assert([...assetMetrics.edges,...metrics.rightEdges].every(inset => inset >= -1 && inset <= 20),
     'The tree, assets and their headers must fit the visible left dock, allowing room for a scrollbar. Right insets: ' + metrics.rightEdges);
-  assert(metrics.assetOverflow <= 1, 'The project asset list should fit the dock without horizontal scrolling.');
-  if (longAsset) assert(metrics.assetTruncated, 'The long project filename should ellipsize inside the asset dock.');
+  assert(assetMetrics.overflow <= 1, 'The project asset list should fit the dock without horizontal scrolling.');
+  if (longAsset) assert(assetMetrics.truncated, 'The long project filename should ellipsize inside the asset dock.');
   assert(metrics.overflow <= 1, 'The tree should fit the dock without horizontal scrolling.');
   assert(metrics.headingMargin >= 0 && metrics.headingMargin <= 18, 'Header actions should sit at the right edge.');
   const groups = ['Rooms', 'Artwork', 'Gameplay objects'].map(group => {
@@ -321,8 +327,8 @@ async function verifyObjectClipboard(page, app, work, project, levelFile, tree, 
   const campaign = () => read(adventure, 'campaign.json');
   const routes = campaign().routes;
   await button(page, 'Project browser').click();
-  await app.evaluate(({dialog}, folder) => {
-    dialog.showOpenDialog = async () => ({canceled: false, filePaths: [folder]});
+  await app.configure(async ({files, window}, folder) => {
+    files.open = async () => ({canceled: false, filePaths: [folder]});
   }, adventure);
   await button(page, 'Open project').click();
   const map = field(page, 'Adventure world map');
@@ -356,17 +362,16 @@ async function verifyObjectClipboard(page, app, work, project, levelFile, tree, 
 async function verify() {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-scene-proof-'));
   const env = {...process.env, STUDIO_RULE_SAVE_DIR: path.join(work, 'saves')};
-  delete env.ELECTRON_RUN_AS_NODE;
+
   const args = ['--user-data-dir=' + path.join(work, 'profile')];
   if (values['animation-link-only']) args.push('--force-device-scale-factor=1.25');
-  if (values.dev) args.push(__dirname);
   let passed = false;
   let page;
-  const app = await _electron.launch({executablePath: executable, env, args, timeout: 45000});
+  const app = await launchDesktop({executablePath: executable, env, args, timeout: 45000});
   try {
-    await app.evaluate(({BrowserWindow, dialog}, folder) => {
-      BrowserWindow.getAllWindows()[0].setSize(1460, 875);
-      dialog.showOpenDialog = async () => ({canceled: false, filePaths: [folder]});
+    await app.configure(async ({files, window}, folder) => {
+      await window.resize(1460, 875);
+      files.open = async () => ({canceled: false, filePaths: [folder]});
     }, work);
     page = await app.firstWindow();
     page.setDefaultTimeout(15000);
@@ -475,11 +480,12 @@ async function verify() {
         fs.mkdirSync(path.dirname(dest), {recursive: true});
         fs.copyFileSync(path.join(project, 'art/harbor.svg'), dest);
       }
-      await app.evaluate(({dialog}, folder) => {
-        dialog.showOpenDialog = async () => ({canceled: false, filePaths: [folder]});
+      await app.configure(async ({files, window}, folder) => {
+        files.open = async () => ({canceled: false, filePaths: [folder]});
       }, project);
       await button(page, 'Open project').click();
       const dock = page.getByRole('region', {name: 'Files & Sprites', exact: true});
+      await sidebarTab(page,'Files');
       const folders = button(dock, 'Folders'), art = button(dock, 'art');
       const item = file => button(dock, file);
       const search = dock.getByRole('searchbox');
@@ -519,7 +525,8 @@ async function verify() {
       return;
     }
     const workspaces=page.getByRole('navigation',{name:'Studio workspaces'});
-    assert.deepEqual(await workspaces.getByRole('button').allTextContents(),['Room','Art','Animation','Gameplay','Playtest']);
+    assert.deepEqual(await workspaces.getByRole('button').allTextContents(),['Room','Art','Animation','Gameplay','Playtest','World Map',
+      'Interface','Audio','Dialogue','Sequences','Combat','HUD (Game Interface)','Lighting & Particles','Effects & Shaders','Multi-Game Links']);
     assert.deepEqual((await viewport.getByRole('toolbar',{name:'Viewport tools'}).getByRole('button').allTextContents()).slice(0,3),['Select','Pan','Add']);
     const openTree = async () => {
       if (!await tree.isVisible()) await button(page, 'Show room tree').click();
@@ -588,8 +595,8 @@ async function verify() {
       assert.deepEqual(arrival(read(project, levelFile)), {...oldArrival, displayName: arrivalName});
       assert.deepEqual(read(project, waiting).objects.find(row => row.id === oldDoor.id), oldDoor);
 
-      await app.evaluate(({dialog}, folder) => {
-        dialog.showOpenDialog = async () => ({canceled: false, filePaths: [folder]});
+      await app.configure(async ({files, window}, folder) => {
+        files.open = async () => ({canceled: false, filePaths: [folder]});
       }, project);
       await button(page, 'Project browser').click();
       await button(page, 'Open project').click();
@@ -624,7 +631,7 @@ async function verify() {
       const screenshots = values['button-layout-screenshots'];
       if (screenshots) fs.mkdirSync(screenshots, {recursive: true});
       const resize = async width => {
-        await app.evaluate(({BrowserWindow}, size) => BrowserWindow.getAllWindows()[0].setContentSize(size, 930), width);
+        await app.configure(async ({files, window}, size) => await window.resizeContent(size, 930), width);
         await page.waitForFunction(size => innerWidth === size, width);
       };
       const snapping = page.getByRole('dialog', {name: 'Snapping settings', exact: true});
@@ -661,18 +668,18 @@ async function verify() {
       await button(page, 'Project browser').click();
       fs.writeFileSync(path.join(project, levelFile), JSON.stringify(fixture, null, 2));
       fs.copyFileSync(path.join(project, graphic.texture), path.join(project, longAsset));
-      await app.evaluate(({dialog}, folder) => {
-        dialog.showOpenDialog = async () => ({canceled:false, filePaths:[folder]});
+      await app.configure(async ({files, window}, folder) => {
+        files.open = async () => ({canceled:false, filePaths:[folder]});
       }, project);
       await button(page, 'Open project').click();
       const label = button(tree, longName);
       const visibility = button(tree, 'Show ' + longName + ' in viewport');
       for (const width of [1460, 1000]) {
-        await app.evaluate(({BrowserWindow}, size) => BrowserWindow.getAllWindows()[0].setContentSize(size, 760), width);
+        await app.configure(async ({files, window}, size) => await window.resizeContent(size, 760), width);
         await page.waitForFunction(compact => matchMedia('(max-width:1099px)').matches === compact, width < 1100);
         await openTree();
         await label.waitFor();
-        await verifyTreeGeometry(tree, longName, longAsset);
+        await verifyTreeGeometry(page, tree, longName, longAsset);
         await visibility.click();
         assert.equal(await visibility.getAttribute('aria-pressed'), 'false');
         await visibility.click();
@@ -685,7 +692,7 @@ async function verify() {
       console.log('Verified room, artwork and gameplay tree gutters, icon columns, long names and right-side controls at desktop and compact widths.');
       return;
     }
-    await verifyTreeGeometry(tree);
+    await verifyTreeGeometry(page,tree);
     if (values['delete-only']) {
       const objectId = 'step-up';
       const spriteName = 'pier';
@@ -695,8 +702,8 @@ async function verify() {
       fixture.mechanics ??= {};
       (fixture.mechanics.stages ??= []).push(mechanic);
       fs.writeFileSync(path.join(project, levelFile), JSON.stringify(fixture, null, 2));
-      await app.evaluate(({dialog}, folder) => {
-        dialog.showOpenDialog = async () => ({canceled: false, filePaths: [folder]});
+      await app.configure(async ({files, window}, folder) => {
+        files.open = async () => ({canceled: false, filePaths: [folder]});
       }, project);
       await button(page, 'Open project').click();
       await canvas.waitFor();
@@ -830,8 +837,8 @@ async function verify() {
       const lens = read(vectorProject, lensFile);
       const crown = lens.world2d.entities.find(node => node.name === 'crown-mechanism');
       assert.equal(crown?.kind, 'rig', 'The Lens Crown fixture should contain its cutout rig.');
-      await app.evaluate(({dialog}, project) => {
-        dialog.showOpenDialog = async () => ({canceled: false, filePaths: [project]});
+      await app.configure(async ({files, window}, project) => {
+        files.open = async () => ({canceled: false, filePaths: [project]});
       }, vectorProject);
       await button(page, 'Project browser').click();
       await button(page, 'Open project').click({timeout:120000});
@@ -907,7 +914,7 @@ async function verify() {
       await button(rigTools, 'Fit preview').click();
       const stageScreenshot = process.env.STUDIO_ANIMATION_STAGE_SCREENSHOT;
       if (stageScreenshot) await page.screenshot({path: stageScreenshot});
-      await app.evaluate(({BrowserWindow}) => BrowserWindow.getAllWindows()[0].setSize(1320, 810));
+      await app.configure(async ({files, window}) => await window.resize(1320, 810));
       const resizedRig = await assertRigPreview(initialRig.width);
       assert(resizedRig.width < initialRig.width && resizedRig.height < initialRig.height, 'The rig preview should reflow on resize.');
       await tab(preview, 'In scene', 'Preview view').click();
@@ -937,8 +944,9 @@ async function verify() {
     await button(page, 'Room files').click();
     const projectAssets=page.getByRole('region',{name:'Files & Sprites',exact:false});
     await projectAssets.waitFor();
-    assert(await tree.isVisible(), 'The scene tree and project files share the left dock.');
     assert.deepEqual(await canvas.boundingBox(), initialCanvas, 'Opening project assets restores the left dock.');
+    await sidebarTab(page,'Hierarchy');
+    assert(await tree.isVisible(), 'Returning to Hierarchy shows the scene tree in the same dock.');
     await button(page, 'Close room tree').click();
     const dimensions = read(project, levelFile);
     const doorId = 'door-1';
@@ -964,7 +972,7 @@ async function verify() {
     };
     const resize = async (width, height) => {
       const previousWidth = (await canvas.boundingBox()).width;
-      await app.evaluate(({BrowserWindow}, size) => BrowserWindow.getAllWindows()[0].setSize(...size), [width, height]);
+      await app.configure(async ({files, window}, size) => await window.resize(...size), [width, height]);
       await page.waitForFunction(oldWidth => {
         const node = document.querySelector('.scene-viewport canvas');
         const rect = node.getBoundingClientRect();
@@ -1192,6 +1200,7 @@ async function verify() {
     await button(inspector, `Select ${doorId}`).waitFor();
     await button(page, 'Save project').click();
 
+    await page.waitForFunction(()=>document.querySelector('.wf-save')?.matches(':enabled[title="Save project (Ctrl+S)"]'));
     const rule = await persisted(() => object(zoneId) && eventRule(), 'The new zone and rule were not saved together.');
     const zone = object(zoneId);
     assert(zone.width >= 58 && zone.height >= 28, JSON.stringify(zone));
@@ -1202,12 +1211,13 @@ async function verify() {
     await button(page, 'Undo').click();
     await persisted(() => !object(zoneId) && !eventRule(), 'Undo should restore both the level and rules.');
     assert.deepEqual(object(doorId), door);
+    await page.waitForFunction(()=>document.querySelector('.wf-save')?.matches(':enabled'));
     await button(page, 'Redo').click();
     await persisted(() => object(zoneId) && eventRule()?.id === rule.id, 'Redo should restore the same zone and rule.');
     assert.deepEqual(eventRule(), rule);
 
-    await app.evaluate(({dialog}, folder) => {
-      dialog.showOpenDialog = async () => ({canceled: false, filePaths: [folder]});
+    await app.configure(async ({files, window}, folder) => {
+      files.open = async () => ({canceled: false, filePaths: [folder]});
     }, project);
     await button(page, 'Project browser').click();
     await button(page, 'Open project').click();

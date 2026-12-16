@@ -20,8 +20,8 @@ from engine.vector import load_svg
 
 SOURCE = ROOT / "proj"
 RUNTIME = ROOT / "studio/.pack/python-3.14.10-embed-amd64.zip"
-STUDIO_PROJECT = "Liquidation-Pending-Studio-Project"
-STANDALONE = "Liquidation-Pending-Windows-x64"
+STUDIO_PROJECT = "Liquid-Studio-Project"
+STANDALONE = "Liquid-Game-Windows-x64"
 
 
 def read(file: Path):
@@ -92,11 +92,11 @@ def package(destination: Path) -> None:
             if target.exists():
                 raise FileExistsError(target)
     report = check_sources(SOURCE)
-    subprocess.run(["node", ROOT/"studio/index_adventure_art.cjs", SOURCE],check=True)
     with TemporaryDirectory(dir=destination,prefix=".nassau-release-") as temp:
         stage = Path(temp)
         project, game = (stage / n for n in names)
         shutil.copytree(SOURCE,project,ignore=shutil.ignore_patterns("__pycache__","*.pyc","*.pending.json","*.tmp",".ruff_cache",".pytest_cache"))
+        subprocess.run(["node", ROOT/"studio/index_adventure_art.cjs", project],check=True)
         check_sources(project)
         manifest = project_manifest(project)
         if not manifest.complete:

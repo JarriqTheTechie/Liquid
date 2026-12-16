@@ -1,23 +1,24 @@
+const {PNG, pngFromBgra, cropPng} = require('./verification/images.cjs');
 // Run against the unpacked Windows Studio. Only the disposable starter is edited.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { _electron } = require("playwright-core");
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
 const { tab, dragBy } = require("./verify_navigation.cjs");
 
 async function verify() {
   const work = fs.mkdtempSync(path.join(os.tmpdir(),"studio-sheet-"));
   const dev = process.argv[2]==="--dev";
-  const executablePath = dev ? require("electron") : path.resolve(process.argv[2] || path.join(__dirname,"../dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe"));
+  const executablePath = dev ? developmentExecutable() : path.resolve(process.argv[2] || path.join(__dirname,"../dist/Liquid-Windows-x64/Liquid.exe"));
   const env = {...process.env};
-  delete env.ELECTRON_RUN_AS_NODE;
-  const app = await _electron.launch({executablePath,env,args:["--user-data-dir="+path.join(work,"profile"),...(dev?[__dirname]:[])]});
+
+  const app = await launchDesktop({executablePath,env,args:["--user-data-dir="+path.join(work,"profile")]});
   try {
-    await app.evaluate(({nativeImage,dialog}, {folder,file}) => {
+    await app.configure(async ({files, window}, {folder,file}) => {
       const bytes = Buffer.from([0,0,255,255, 0,255,0,255, 255,0,0,255, 255,255,255,255]);
-      process.mainModule.require("node:fs").writeFileSync(file,nativeImage.createFromBitmap(bytes,{width:2,height:2}).toPNG());
-      dialog.showOpenDialog = async (_,options) => ({canceled:false,filePaths:[options.title.includes("sprite sheet")?file:folder]});
+      require("node:fs").writeFileSync(file,pngFromBgra(bytes,2,2));
+      files.open = async (_,options) => ({canceled:false,filePaths:[options.title.includes("sprite sheet")?file:folder]});
     },{folder:work,file:path.join(work,"four-frames.png")});
     const page = await app.firstWindow();
     const errors=[];
@@ -76,11 +77,9 @@ async function verify() {
     assert.equal(clip.frames.length,4);
     assert(Math.abs(clip.frames.reduce((sum,frame)=>sum+frame.seconds,0)-0.4)<1e-8);
     assert(Math.abs(clip.frames[3].seconds/clip.frames[0].seconds-.91/.12)<1e-8);
-    const colors=await app.evaluate(({nativeImage},{file,frames})=>{
-      const image=nativeImage.createFromPath(file);
-      return frames.map(frame=>Array.from(image.crop(frame.region).toBitmap()));
-    },{file:path.join(project,treeSprite.texture),frames:clip.frames});
-    assert.deepEqual(colors,[[0,0,255,255],[0,255,0,255],[255,0,0,255],[255,255,255,255]]);
+    const sheet = PNG.sync.read(fs.readFileSync(path.join(project,treeSprite.texture)));
+    const colors = clip.frames.map(frame => [...cropPng(sheet,frame.region).data]);
+    assert.deepEqual(colors,[[255,0,0,255],[0,255,0,255],[0,0,255,255],[255,255,255,255]]);
     const actor=page.getByRole("combobox",{name:"Actor",exact:true});
     await actor.selectOption("-1");
     await page.getByLabel("New rig name",{exact:true}).fill("lantern");

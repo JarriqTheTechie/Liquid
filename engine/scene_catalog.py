@@ -19,7 +19,7 @@ from types import ModuleType
 
 from .assets import AssetDirectory
 from .input import Controls
-from .persistence import SaveSlots
+from .persistence import SaveSlots, game_save_directory
 from .scene import SceneFile, SceneManager
 from .world2d import Vec2
 
@@ -465,7 +465,7 @@ def launch(root):
     isolated = args.smoke or bool(args.scene)
     explicit = args.save_dir or os.getenv("STUDIO_RULE_SAVE_DIR")
     with TemporaryDirectory() if isolated and not explicit else nullcontext(None) as scratch:
-        directory = Path(explicit or scratch or base / "Liquidation Games" / "saves" / identity / "catalog")
+        directory = Path(explicit or scratch or game_save_directory(base, identity) / "catalog")
         game = CatalogGame(root, directory, start=args.scene, resume=not (isolated or args.new_game))
         frames = 0
 

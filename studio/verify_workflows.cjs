@@ -4,28 +4,29 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {parseArgs} = require('node:util');
-const {_electron} = require('playwright-core');
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
 
 const {values} = parseArgs({options:{
   dev:{type:'boolean'}, exe:{type:'string'}, screenshots:{type:'string'}, 'header-only':{type:'boolean'},
 }});
 const root = path.resolve(__dirname, '..');
 const workflows = map => [map, 'Art', 'Animation', 'Gameplay', 'Playtest'];
+async function showNavigation(page,nav){
+  if(!await nav.isVisible())await page.getByRole('button',{name:'Project sidebar',exact:true}).click();
+}
 
 async function resize(app, page, width, height) {
-  const client = await app.evaluate(({BrowserWindow}, size) => {
-    const win = BrowserWindow.getAllWindows()[0];
-    if (win.isMaximized()) win.unmaximize();
-    win.setContentSize(...size);
-    return win.getContentSize();
+  const client = await app.configure(async ({files, window}, size) => {
+    await window.resizeContent(...size);
+    return window.size();
   }, [width, height]);
   await page.waitForFunction(([w, h]) => Math.abs(innerWidth-w)<=2 && Math.abs(innerHeight-h)<=2, client);
 }
 
 async function verifyHeader(app, page, temp) {
   const button = (name, scope = page) => scope.getByRole('button', {name, exact:true});
-  await app.evaluate(({dialog}, folder) => {
-    dialog.showOpenDialog = async () => ({canceled:false, filePaths:[folder]});
+  await app.configure(async ({files, window}, folder) => {
+    files.open = async () => ({canceled:false, filePaths:[folder]});
   }, temp);
   const sizes = [[1460, 875], [980, 650]];
   for (const [width, height] of sizes) {
@@ -41,10 +42,12 @@ async function verifyHeader(app, page, temp) {
   const nav = page.getByRole('navigation', {name:'Studio workspaces'});
   for (const [width, height] of sizes) {
     await resize(app, page, width, height);
-    assert.deepEqual(await nav.getByRole('button').allTextContents(), workflows('Room'));
+    await showNavigation(page,nav);
+    assert.deepEqual((await nav.getByRole('button').allTextContents()).slice(0,5),workflows('Room'));
     await checkLayout(page, 'Studio toolbar at ' + width);
     await button('Art',nav).focus();
     await page.keyboard.press('Enter');
+    await showNavigation(page,nav);
     assert.equal(await button('Art',nav).getAttribute('aria-current'), 'page');
     await button('Room',nav).click();
   }
@@ -83,14 +86,13 @@ async function checkLayout(page, label) {
 async function verify() {
   const temp=fs.mkdtempSync(path.join(os.tmpdir(),'studio-workflows-'));
   const env={...process.env,STUDIO_CODEX:path.join(temp,'offline.exe')};
-  delete env.ELECTRON_RUN_AS_NODE;
+
   const args=['--user-data-dir='+path.join(temp,'profile')];
-  if(values.dev) args.push(__dirname);
-  const executablePath=values.dev ? require('electron') : path.resolve(values.exe ??
-    path.join(root,'dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe'));
+  const executablePath=values.dev ? developmentExecutable() : path.resolve(values.exe ??
+    path.join(root,'dist/Liquid-Windows-x64/Liquid.exe'));
   let app;
   try {
-    app=await _electron.launch({executablePath,args,env});
+    app=await launchDesktop({executablePath,args,env});
     const page=await app.firstWindow();
     page.setDefaultTimeout(12000);
     const errors=[];
@@ -104,17 +106,18 @@ async function verify() {
     const button=name=>page.getByRole('button',{name,exact:true});
     const nav=page.getByRole('navigation',{name:'Studio workspaces'});
     async function navigate(name) {
+      await showNavigation(page,nav);
       const entry=nav.getByRole('button',{name,exact:true});
       await entry.click();
-      assert.equal(await entry.getAttribute('aria-current'),'page');
+      await page.waitForFunction(name=>Array.from(document.querySelectorAll('.studio-workspace-list button')).some(b=>b.textContent.trim()===name&&b.getAttribute('aria-current')==='page'),name);
     }
     const samples=[['adventure','engine/example/adventure'],['classic','engine/example/depot']];
     for(const [format,source] of samples) {
       const map = format==='adventure' ? 'World' : 'Room';
       const sample=path.join(temp,format);
       fs.cpSync(path.join(root,source),sample,{recursive:true,filter:f=>path.basename(f)!=='__pycache__'});
-      await app.evaluate(({dialog},folder)=>{
-        dialog.showOpenDialog=async()=>({canceled:false,filePaths:[folder]});
+      await app.configure(async ({files, window},folder)=>{
+        files.open=async()=>({canceled:false,filePaths:[folder]});
       },sample);
       await button('Open project').click();
       await page.locator('.workflow-shell').waitFor({timeout:30000});
@@ -126,57 +129,62 @@ async function verify() {
       assert(await button('Export Windows game').isEnabled());
       await navigate(map);
       for(const label of ['Lighting & Particles','Effects & Shaders']) {
-        await button(label).click();
+        await navigate(label);
         await page.getByRole('region',{name:label+' task'}).waitFor();
       }
       await navigate('Gameplay');
-      await button('HUD (Game Interface)').click();
+      await navigate('HUD (Game Interface)');
       await page.getByRole('region',{name:'HUD (Game Interface) task'}).waitFor();
       await button('Project Settings').click();
       await button('Gamepads & Input').click();
       await page.getByRole('dialog',{name:'Gamepads & Input'}).press('Escape');
+      const settingsDialog = page.locator('.settings-modal-back');
+      if (await settingsDialog.isVisible()) await settingsDialog.getByRole('button',{name:'Done',exact:true}).click();
       await navigate('Art');
-      assert.equal(await page.getByRole('tab',{name:'Create & Revise',exact:true}).getAttribute('aria-selected'),'true');
+      assert.equal(await page.getByRole('tab',{name:'Library',exact:true}).getAttribute('aria-selected'),'true');
       await navigate(map);
       const surface=await page.locator('canvas[data-studio-viewport="2d"]').elementHandle();
       assert(surface,'The starter must open the shared 2D surface.');
       for(const [width,height] of [[980,650],[1200,720],[1280,720],[1440,930]]) {
         await resize(app,page,width,height);
-        assert.deepEqual(await nav.getByRole('button').allTextContents(),workflows(map));
+        await showNavigation(page,nav);
+        assert.deepEqual((await nav.getByRole('button').allTextContents()).slice(0,5),workflows(map));
         for(const name of workflows(map)) {
           await navigate(name);
           assert(await surface.evaluate(canvas=>canvas.isConnected && canvas===document.querySelector('canvas[data-studio-viewport="2d"]')),
             'Switching to '+name+' replaced the scene viewport.');
           await checkLayout(page,format+' '+name+' '+width);
           const viewport=page.locator('.editor-viewport');
-          const fullWorkspace=['Animation','Gameplay','Playtest'].includes(name);
+          const fullWorkspace=['Art','Animation','Gameplay','Playtest'].includes(name);
           const view=await (fullWorkspace ? page.getByRole('region',{name:name+' task'}) : viewport).boundingBox();
           assert(view && view.width>180 && view.height>85, 'Editing surface must stay visible in '+name);
           if(fullWorkspace) {
             assert(await viewport.isHidden());
             await page.getByRole('button',{name:name==='Animation'?'Return to map':'Collapse task panel'}).waitFor();
-          } else if(name!==map) {
+          }
+          if(name==='Art' && width===980){
+            await page.getByRole('button',{name:'Split view',exact:true}).click();
+            const splitView=await viewport.boundingBox();
+            assert(splitView);
             const task=page.getByRole('region',{name:/ task$/i});
             const box=await task.boundingBox();
-            assert(box && box.y>=view.y+view.height-1 && box.height>80, 'Task must open below the viewport: '+name);
+            assert(box && box.y>=splitView.y+splitView.height-1 && box.height>80, 'Split task must open below the viewport');
             const splitter=page.getByRole('separator',{name:'Resize task panel'});
             await splitter.waitFor();
             await page.getByRole('button',{name:'Collapse task panel'}).waitFor();
-            if(name==='Art' && width===980) {
               const original=await splitter.getAttribute('aria-valuenow');
               await splitter.press('ArrowUp');
               assert(Number(await splitter.getAttribute('aria-valuenow'))>Number(original));
-              assert((await viewport.boundingBox()).height<view.height);
+              assert((await viewport.boundingBox()).height<splitView.height);
               await splitter.press('ArrowDown');
               assert.equal(await splitter.getAttribute('aria-valuenow'),original);
               await page.getByRole('button',{name:'Collapse task panel'}).click();
-              assert.equal(await nav.getByRole('button',{name:map,exact:true}).getAttribute('aria-current'),'page');
               const focused=await viewport.evaluate(el=>new Promise(resolve=>{
                 requestAnimationFrame(()=>resolve(el===document.activeElement));
               }));
               assert(focused,format+' must return focus to the scene viewport after collapsing '+name);
               await navigate(name);
-            }
+              await page.getByRole('button',{name:'Full view',exact:true}).click();
           }
           const purpose={Art:'Create & Revise',Animation:'Clips & Poses',Gameplay:'Rules',Playtest:'Run'}[name];
           if(purpose) await page.getByRole('tab',{name:purpose,exact:true}).first().waitFor();
@@ -184,9 +192,11 @@ async function verify() {
             const left=await page.locator('.editor-tree').boundingBox();
             const right=await page.locator('.editor-right').boundingBox();
             assert(left && right && left.x+left.width<=view.x+1 && right.x>=view.x+view.width-1);
+            await page.getByRole('tab',{name:'Files',exact:true}).click();
             await page.getByRole('region',{name:'Files & Sprites',exact:true}).waitFor();
+            await page.getByRole('tab',{name:'Hierarchy',exact:true}).click();
           } else {
-            await page.getByRole('group',{name:'Editor docks'}).getByRole('button',{name:'Tree & Files'}).waitFor();
+            await button('Project sidebar').waitFor();
           }
           if(values.screenshots && (width===980||width===1440)) {
             fs.mkdirSync(values.screenshots,{recursive:true});
@@ -214,13 +224,13 @@ async function verify() {
         const tabs=page.getByRole('tablist',{name:'Art purposes'});
         await tabs.getByRole('tab',{name:'Create & Revise'}).focus();
         await page.keyboard.press('End');
-        assert.equal(await tabs.getByRole('tab',{name:'History'}).getAttribute('aria-selected'),'true');
+        assert.equal(await tabs.getByRole('tab').last().getAttribute('aria-selected'),'true');
         await page.keyboard.press('Home');
         assert.equal(await tabs.getByRole('tab').first().getAttribute('aria-selected'),'true');
         await tabs.getByRole('tab',{name:'Create & Revise'}).click();
       }
       // The same real disclosure can be reached by sight or by keyboard search.
-      const generate=page.getByRole('tabpanel',{name:'Create & Revise'});
+      const generate=page.getByRole('complementary',{name:'Art controls'});
       const output=generate.locator('details[data-task-section="Output settings"]');
       const summary=output.locator('summary').first();
       await summary.click();
@@ -252,11 +262,12 @@ async function verify() {
     console.log('Both project formats passed the shared workspace navigation, command search, keyboard focus, and layout checks.');
   } catch(error) {
     const page=app?.windows()[0];
+    console.error(error);
     if(page)console.error((await page.locator("body").innerText()).slice(-1200));
     throw error;
   } finally {
     if(app) await app.close();
-    fs.rmSync(temp,{recursive:true,force:true,maxRetries:4});
+    fs.rmSync(temp,{recursive:true,force:true,maxRetries:18,retryDelay:200});
   }
 }
 verify().catch(error=>{console.error(error);process.exitCode=1;});

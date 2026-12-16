@@ -55,7 +55,7 @@ const groups:Record<string,Groups>={
   rules:{Rule:["name","event","message","enabled"],"Firing policy and scope":["once","source"]},
   settings:{Starting:["startCash","startX","startY","openingText","openingHour","daySeconds","saveId"],
     Threats:["encounterInterval","investigationPerMinute","bountyPerMinute","interactionRadius"],Escape:["escapeMission","escapeFare","comfortable","millionaire"]},
-  presentation:{Camera:["cameraHeight"],Characters:["rig","controller","pursuer","outfitArt"],Interface:["font"],Audio:["audio"]},
+  presentation:{Camera:["cameraHeight","startingCamera"],Characters:["rig","controller","pursuer","outfitArt"],Interface:["font"],Audio:["music","audio"]},
   screens:{Layout:["name","kind","layout","x","y","width","height","visible"],Appearance:["accent","background"],Bindings:["fields"]},
 };
 export function propertyGroups(section:string,row:RecordData):Groups{

@@ -12,13 +12,22 @@ export interface CheckRow {
 export function useWindowsExport(project:string|undefined,save:()=>Promise<void>,
   action:(name:string,job:()=>Promise<void>)=>Promise<void>,notify:(message:string)=>void) {
   const [last,setLast]=useState<{project:string;launcher:string}>();
+  const [exporting,setExporting]=useState(false);
   return {
+    exporting,
+    cancelExport:async()=>{
+      try{if(await invoke<boolean>("cancelExport"))notify("Cancelling export…");}
+      catch(error){notify(errorText(error));}
+    },
     launcher:last?.project===project ? last?.launcher : undefined,
     exportGame:()=>action("Exporting Windows game",async()=>{
       if(!project)return;
       await save();
-      const launcher=await invoke<string|null>("exportProject");
-      if(launcher){setLast({project,launcher});notify("Game exported to "+launcher);}
+      setExporting(true);
+      try{
+        const launcher=await invoke<string|null>("exportProject");
+        if(launcher){setLast({project,launcher});notify("Game exported to "+launcher);}
+      }finally{setExporting(false);}
     }),
     openFolder:()=>action("Opening export folder",()=>invoke<void>("openExportFolder")),
   };
@@ -59,6 +68,7 @@ export function DraftChecks({run,revision,description,request,publish,disabled}:
       <button disabled={disabled||running||!!stale} onClick={publish.exportGame}>
         {failures.length?"Export with failed checks":"Export Windows game"}</button>
     </>}
+    {publish.exporting && window.studio?.nativeHost==="tauri" && <button onClick={publish.cancelExport}>Cancel export</button>}
     {publish.launcher && <div><small>{publish.launcher}</small> <button disabled={disabled} onClick={publish.openFolder}>Open exported folder</button></div>}
   </div>;
 }

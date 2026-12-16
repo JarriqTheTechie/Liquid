@@ -11,7 +11,7 @@ const exampleCovers = {
   bellhop,
   depot,
   sideview,
-  "liquidation-pending": new URL("./assets/covers/liquidation-pending.webp", import.meta.url).href,
+  liquid: new URL("./assets/covers/liquid.webp", import.meta.url).href,
   lumenwake: new URL("./assets/covers/lumenwake.webp", import.meta.url).href,
   "lumenwake-orbital-deco": new URL("./assets/covers/lumenwake-orbital-deco.webp", import.meta.url).href,
 };
@@ -109,14 +109,15 @@ export function StarterOptions({ scope, starters, starter, setStarter, artProfil
   artProfile: ArtProfile; setArtProfile: (profile: ArtProfile) => void;
 }) {
   const label = starters.find(option => option.id === starter)?.label ?? starter;
-  return <TaskDisclosure scope={scope} name="Starter and art style" summary={label + " · " + artProfile.replaceAll("-", " ")} className="project-options">
-    <label className="field">Starter
+  const controls=<>
+    <label className="field">Game style
       <select aria-label="Starter" value={starter} onChange={e => setStarter(e.target.value as Starter["id"])}>
         {starters.map(option => <option key={option.id} value={option.id}>{option.label}</option>)}
       </select>
     </label>
     <ProfileField value={artProfile} change={setArtProfile} />
-  </TaskDisclosure>;
+  </>;
+  return scope==="projects.create"?controls:<TaskDisclosure scope={scope} name="Starter and art style" summary={label + " · " + artProfile.replaceAll("-", " ")} className="project-options">{controls}</TaskDisclosure>;
 }
 
 export function StarterBrowser({

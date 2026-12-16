@@ -23,7 +23,7 @@ from studio.verify_rules_release import archive_matches
 
 SOURCE = ROOT / "engine/example/lumenwake"
 RUNTIME = ROOT / "studio/.pack/python-3.14.10-embed-amd64.zip"
-STUDIO = ROOT / "dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe"
+STUDIO = ROOT / "dist/Liquid-Windows-x64/Liquid.exe"
 
 
 def read(file: Path) -> Any:
@@ -196,28 +196,29 @@ def check_standalone(game: Path, rooms: list[str], captures: Path, replay: Path,
 
 
 EDITOR_CHECK = """
-const { _electron }=require('playwright-core');
+const { launchDesktop }=require('./verification/desktop.cjs');
+const { workflow,tab }=require('./verify_navigation.cjs');
 const assert=require('node:assert/strict');
 (async()=>{
   const [exe,project,profile]=process.argv.slice(1);
   const env={...process.env,STUDIO_CODEX:profile+'/offline.exe'};
-  delete env.ELECTRON_RUN_AS_NODE;
-  const app=await _electron.launch({executablePath:exe,args:['--user-data-dir='+profile],env,timeout:45000});
+  const app=await launchDesktop({executablePath:exe,args:['--user-data-dir='+profile],env});
   try{
-    await app.evaluate(({dialog},path)=>{dialog.showOpenDialog=async()=>({canceled:false,filePaths:[path]})},project);
+    await app.configure(({files},path)=>{files.open=async()=>({canceled:false,filePaths:[path]})},project);
     const page=await app.firstWindow(),errors=[];
     page.on('pageerror',e=>errors.push(e.message));
     const button=name=>page.getByRole('button',{name,exact:true});
     await button('Open project').click();
-    await page.getByLabel('Level canvas').waitFor();
-    await button('Rules').click();
+    await page.getByLabel('Room canvas').waitFor();
+    await workflow(page,'Gameplay');
     await page.getByLabel('Find rules').waitFor();
     const rules=await page.evaluate(()=>window.studio.invoke('rulesWorkspace'));
     assert(rules.rules.rules.length>0 && rules.scenarios.length>0);
     const events=new Set(rules.catalog.filter(e=>e.available).map(e=>e.id));
     assert(rules.rules.rules.filter(r=>r.enabled!==false).every(r=>events.has(r.when.event)));
     assert.deepEqual(rules.problems.filter(p=>p.severity==='error'),[]);
-    await button('Art').click();
+    await workflow(page,'Art');
+    await tab(page,'Create & Revise').click();
     const art=await page.evaluate(async()=>{
       const s=await window.studio.invoke('artState');
       const active=Object.entries(s.active).map(([target,id])=>s.versions.find(v=>v.id===id&&v.target===target));
@@ -229,6 +230,7 @@ const assert=require('node:assert/strict');
       return {references:s.requestReferences.length,targets:active.map(v=>v.target),versions:s.versions.length};
     });
     await page.getByLabel('Target PNG').fill('art/intake.png');
+    await tab(page,'History').click();
     await page.locator('.revision-grid img').first().waitFor();
     assert(art.targets.length>=7 && art.versions>=7 && art.references>0);
     assert.deepEqual(errors,[]);

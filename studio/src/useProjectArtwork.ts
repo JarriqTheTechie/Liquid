@@ -13,6 +13,7 @@ export function useProjectArtwork<T extends Project | null>(
     if (!projectPath) return;
     let current = true;
     let latest = 0;
+    let pending: number | undefined;
     async function refresh() {
       const request = ++latest;
       try {
@@ -30,11 +31,15 @@ export function useProjectArtwork<T extends Project | null>(
       }
     }
     const unsubscribe = window.studio?.onProjectArtworkChanged?.(event => {
-      if (event.projectPath === projectPath) void refresh();
+      if (event.projectPath === projectPath) {
+        window.clearTimeout(pending);
+        pending=window.setTimeout(refresh,120);
+      }
     });
     void refresh();
     return () => {
       current = false;
+      window.clearTimeout(pending);
       unsubscribe?.();
     };
   }, [projectPath, setProject, notify]);

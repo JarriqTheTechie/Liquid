@@ -73,7 +73,7 @@ export function StoryRoom({doc,story,player,flags,change,placement,onPlace,start
   const room = story.rooms[doc.id] ?? {};
   const camera = room.camera ?? {mode:"follow"};
   const lights = room.lighting?.lights ?? [];
-  const ambient = room.lighting?.ambient ?? {color:[1,1,1] as RGB,intensity:1};
+  const ambient = room.lighting?.ambient;
   const interactions = room.interactions ?? [];
   const entities = storyEntities(doc,player);
   const [selectedEntity,setEntity] = useState("");
@@ -114,8 +114,8 @@ export function StoryRoom({doc,story,player,flags,change,placement,onPlace,start
       </TaskDisclosure>)}
     </TaskDisclosure>
     <TaskDisclosure scope="sideview.scene" name="Lighting" summary={`${lights.length} / 8`}>
-      <ColorField label="Ambient color" value={ambient.color} change={color=>change(draft=>{(draft.lighting??={}).ambient={...ambient,color};})}/>
-      <Num label="Ambient intensity" value={ambient.intensity} min={0} max={1} step={0.05} change={intensity=>change(draft=>{(draft.lighting??={}).ambient={...ambient,intensity};})}/>
+      <ColorField label="Ambient color" value={ambient?.color??[1,1,1]} change={color=>change(draft=>{(draft.lighting??={}).ambient={...ambient,color};})}/>
+      <Num label="Ambient intensity" value={ambient?.intensity??1} min={0} max={1} step={0.05} change={intensity=>change(draft=>{(draft.lighting??={}).ambient={...ambient,intensity};})}/>
       <button disabled={lights.length>=8 || !!placement} onClick={()=>onPlace({kind:"light"})}>Place point light</button>
       {lights.map((light,index)=><TaskDisclosure key={light.id} scope="sideview.light" name={light.id}>
         <CheckField label="Light enabled" value={light.enabled??true} change={enabled=>change(draft=>{draft.lighting!.lights![index].enabled=enabled;})}/>

@@ -21,6 +21,25 @@ class SideviewTests(TestCase):
         self.tick(game, 1)
         self.tick(game, 1, button)
 
+    def test_starting_view_survives_gravity_then_releases_to_the_room_camera(self) -> None:
+        with TemporaryDirectory() as directory:
+            root = Path(directory) / "game"
+            shutil.copytree(ROOT, root)
+            path = root / "story.json"
+            story = json.loads(path.read_bytes())
+            story["rooms"]["platform"]["startingCamera"] = {"x": 440, "y": 100, "height": 120}
+            path.write_text(json.dumps(story), encoding="utf-8")
+            game = Sideview(root, level_id="platform", save_directory=Path(directory), resume=False)
+            self.tick(game, 12)
+            w, h = game.scene.viewport.window_size
+            self.assertEqual(game.scene.camera2d.position, engine.Vec2(440 - 60 * w / h, 40))
+            self.assertEqual(game.scene.camera2d.zoom, h / 120)
+            self.tick(game, 3, Key.RIGHT)
+            self.assertNotEqual(game.scene.camera2d.zoom, h / 120)
+            game.controller.teleport(game.room.spawn)
+            self.tick(game, 3)
+            self.assertNotEqual(game.scene.camera2d.zoom, h / 120)
+
     def test_branch_weather_and_room_state_persist(self) -> None:
         with TemporaryDirectory() as directory:
             save = Path(directory)

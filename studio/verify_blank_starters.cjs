@@ -4,13 +4,13 @@ const os = require("node:os");
 const path = require("node:path");
 const {parseArgs} = require("node:util");
 const { spawnSync } = require("node:child_process");
-const { _electron } = require("playwright-core");
+const {launchDesktop} = require('./verification/desktop.cjs');
 const { tab } = require("./verify_navigation.cjs");
 
 const {values, positionals} = parseArgs({options:{"editor-only":{type:"boolean"}}, allowPositionals:true});
 if (positionals.length > 1) throw new Error("Expected at most one Studio executable path.");
 const executablePath = positionals[0] ? path.resolve(positionals[0]) :
-  path.join(__dirname, "../dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe");
+  path.join(__dirname, "../dist/Liquid-Windows-x64/Liquid.exe");
 const checkExports = !values["editor-only"];
 const button = (page, name) => page.getByRole("button", { name, exact: true });
 const invoke = (page, command, payload) =>
@@ -54,20 +54,20 @@ assert controller.position.x > before.x, "The player could not move in the blank
 async function main() {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "studio-blank-starters-"));
   const env = { ...process.env };
-  delete env.ELECTRON_RUN_AS_NODE;
-  const app = await _electron.launch({
+
+  const app = await launchDesktop({
     executablePath, env, args: ["--user-data-dir=" + path.join(work, "profile")], timeout: 45000,
   });
   let passed = false;
   try {
-    await app.evaluate(({ dialog }, folder) => {
-      const path = process.mainModule.require("node:path");
+    await app.configure(async ({files, window}, folder) => {
+      const path = require("node:path");
       let exportIndex = 0;
-      dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [folder] });
-      dialog.showSaveDialog = async () => ({ canceled: false, filePath: path.join(folder, "export-" + ++exportIndex) });
+      files.open = async () => ({ canceled: false, filePaths: [folder] });
+      files.save = async () => ({ canceled: false, filePath: path.join(folder, "export-" + ++exportIndex) });
     }, work);
     const page = await app.firstWindow();
-    const studioPid = await app.evaluate(() => process.pid);
+    const studioPid = app.pid;
     page.setDefaultTimeout(20000);
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));

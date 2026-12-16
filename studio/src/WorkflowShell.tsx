@@ -1,6 +1,6 @@
 import {useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode} from "react";
 import {createPortal, flushSync} from "react-dom";
-import {Icon, Mark} from "./Icon";
+import {Icon, Mark, Wordmark} from "./Icon";
 import {useAppearance} from "./Appearance";
 import {useControllerSettings} from "./ControllerSettings";
 import {taskCommands} from "./TaskDisclosure";
@@ -178,7 +178,20 @@ interface HeaderProps {
   playTarget?: string; playDescription?: string; firstPlayLabel?: string;
   locked?: boolean; navigationLocked?: boolean; saveDisabled?: boolean; playDisabled?: boolean; projectsDisabled?: boolean;
   projectActions: Action[]; commands: StudioCommand[];
-  mapName: MapName; onSettings: () => void;
+  mapName: MapName; onSettings: () => void; surface: string;
+  sidebarOpen:boolean; toggleSidebar:()=>void; inspectorOpen:boolean; toggleInspector:()=>void;
+  ask:()=>void;
+}
+
+export type WorkspaceLink = {label:string; icon:string; active:boolean; run:()=>void};
+export function WorkspaceNavigation({links, disabled, afterChoose}:{
+  links:WorkspaceLink[]; disabled:boolean; afterChoose?:()=>void;
+}) {
+  return <nav className="studio-workspace-list" aria-label="Studio workspaces">
+    {links.map(item=><button key={item.label} type="button" disabled={disabled}
+      aria-current={item.active?"page":undefined}
+      onClick={()=>{item.run();afterChoose?.();}}><Icon name={item.icon} size={16}/>{item.label}</button>)}
+  </nav>;
 }
 export function WorkflowShell(props: HeaderProps) {
   const appearance = useAppearance();
@@ -197,8 +210,11 @@ export function WorkflowShell(props: HeaderProps) {
   const workspaceName = (name:Workflow) => name==="Build" ? props.mapName : name;
   function toggle(kind: NonNullable<typeof open>, button: HTMLElement | null) {
     if (open===kind) { close(); return; }
-    if (kind==="finder" && header.current?.parentElement)
-      setLocalCommands(taskCommands(header.current.parentElement, workspaceName(workflow)));
+    if (kind==="finder" && header.current?.parentElement) {
+      const settings=Array.from(document.querySelectorAll<HTMLElement>('[data-studio-overlay="settings"]'))
+        .find(panel=>panel.getClientRects().length>0);
+      setLocalCommands(taskCommands(settings??header.current.parentElement,settings?"Project Settings":workspaceName(workflow)));
+    }
     trigger.current=button;
     setOpen(kind);
   }
@@ -216,7 +232,7 @@ export function WorkflowShell(props: HeaderProps) {
       }
       if((e.ctrlKey||e.metaKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase()==="k") {
         if(props.locked || Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"],dialog[open]'))
-          .some(el=>el.getClientRects().length && !el.matches(".wf-finder,.wf-action-drawer"))) return;
+          .some(el=>el.getClientRects().length && !el.matches('.wf-finder,.wf-action-drawer,[data-studio-overlay="settings"]'))) return;
         e.preventDefault();e.stopImmediatePropagation();
         if(open==="finder") close();
         else toggle("finder",open ? trigger.current : document.activeElement as HTMLElement|null);
@@ -248,29 +264,29 @@ export function WorkflowShell(props: HeaderProps) {
     "studio-controllers":"controls","studio-appearance":"paintbox"};
   return <header ref={header} className="appbar workflow-shell">
     <button className="wf-home" aria-label="Project browser" title="Project browser" onClick={props.onProjects}
-      disabled={projects.disabled}><Mark/></button>
+      disabled={projects.disabled}><Mark/><Wordmark/></button>
     {back.label && <button className="wf-icon wf-back" aria-label={"Back to "+back.label}
       title={"Back to "+back.label+" (Alt+Left)"} onClick={back.run}><Icon name="left" size={15}/></button>}
     <button className="wf-project-name" aria-label="Project" aria-haspopup="dialog" aria-expanded={open==="project"} disabled={props.locked}
       aria-controls={open==="project"?listId:undefined} title={projectName+" · Project actions"}
       onClick={e=>toggle("project",e.currentTarget)}><span>{projectName}</span><Icon name="chev" size={12}/></button>
+    <button className="wf-icon" aria-label="Project sidebar" title="Project sidebar" aria-expanded={props.sidebarOpen}
+      disabled={disabledNav} onClick={props.toggleSidebar}><Icon name="layers" size={16}/></button>
     <span className="wf-separator" aria-hidden="true"/>
-    <nav className="wf-workspaces" aria-label="Studio workspaces">
-      {workflowActions.map((item,index)=><button type="button" key={item.id} disabled={item.disabled} title={purposes[workflows[index]]}
-        aria-current={workflows[index]===workflow?"page":undefined}
-        onFocus={event=>event.currentTarget.scrollIntoView({block:"nearest",inline:"nearest"})}
-        onClick={item.run}>{item.label}</button>)}
-    </nav>
+    <strong className="wf-surface-name">{props.surface}</strong>
     <button className="wf-icon wf-tools" aria-label="Project Settings" title="Project Settings"
       disabled={disabledNav} onClick={props.onSettings}>
       <Icon name="settings" size={16}/>
     </button>
     <span className="grow wf-spacer"/>
+    <button type="button" className="wf-ask" disabled={props.locked} onClick={props.ask}><Icon name="sparks" size={15}/> Ask Studio</button>
     <button className="wf-icon wf-find" aria-label="Find command" title="Find a command (Ctrl+K)" aria-haspopup="dialog" disabled={props.locked}
       onClick={e=>toggle("finder",e.currentTarget)}><Icon name="search" size={16}/></button>
     <button className="wf-icon wf-save" aria-label="Save project" aria-description={dirty?"Unsaved changes":undefined}
       title={dirty?"Save changes (Ctrl+S)":"Save project (Ctrl+S)"} disabled={props.saveDisabled??props.locked}
       onClick={props.onSave}><Icon name="save" size={15}/>{dirty && <i aria-hidden="true"/>}</button>
+    <button className="wf-icon" aria-label="Toggle inspector" title="Inspector" aria-expanded={props.inspectorOpen}
+      disabled={disabledNav} onClick={props.toggleInspector}><Icon name="select" size={15}/></button>
     <button className="wf-play" aria-label={playing?"Stop":"Play"} disabled={props.playDisabled??props.locked}
       aria-description={playing?"Stop the running playtest":props.playDescription}
       title={playing?"Stop playtest":[playLabel, props.playDescription].filter(Boolean).join(" · ")}

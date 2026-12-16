@@ -1,0 +1,62 @@
+[
+  {
+    "id": "bellhop",
+    "name": "Bellhop pixel art",
+    "direction": "Warm, readable rooftop pixel art. Simple silhouettes, hand-set clusters, old terracotta roofs and airy cloud banks.",
+    "palette": "#243641, #9c5042, #de8155, #ffd97d, #fff6cf, #7da7a3",
+    "scale": "16–32 px game sprites; nearest-neighbor pixels",
+    "outline": "One dark slate pixel along the silhouette",
+    "shading": "Upper-left warm light, three bands of value",
+    "references": []
+  },
+  {
+    "id": "depot",
+    "name": "Overhead depot pixel art",
+    "direction": "Top-down orthographic game art. Clear walkable floors, equipment silhouettes and readable entrances.",
+    "palette": "#162735, #38525b, #69948e, #b5cdac, #e9b66c, #e4e3c6",
+    "scale": "16–32 px, crisp game pixels",
+    "outline": "Dark outlines around interactive props",
+    "shading": "Soft upper-left lighting, limited values",
+    "references": []
+  },
+  {
+    "id": "ink-and-watercolor",
+    "name": "Ink and watercolor",
+    "direction": "Expressive ink contours and translucent pigment washes with clear, readable silhouettes.",
+    "palette": "Mineral blues, warm ochre and deep ink",
+    "scale": "High-resolution painted artwork",
+    "outline": "Selective fine pen contours",
+    "shading": "Broad layered washes",
+    "references": []
+  },
+  {
+    "id": "prompt-driven",
+    "name": "Prompt and references",
+    "direction": "Follow the artwork request and its references.",
+    "palette": "",
+    "scale": "",
+    "outline": "",
+    "shading": "",
+    "references": []
+  },
+  {
+    "id": "orbital-deco",
+    "name": "Orbital Deco",
+    "direction": "Geometric Art Deco silhouettes, radial motifs, stepped brass borders.",
+    "palette": "Midnight blue, brass, vermilion and jade",
+    "scale": "SVG world artwork",
+    "outline": "Confident geometric contours",
+    "shading": "Solid fills and linear gradients",
+    "references": []
+  },
+  {
+    "id": "nassau-ink",
+    "name": "Illustrated Nassau",
+    "direction": "Warm Bahamian streets and harbour life in an elevated three-quarter view. Follow the attached project references for character proportions, storefront silhouettes, line weight and colour.",
+    "palette": "Coral, marigold, turquoise, limestone and navy ink",
+    "scale": "High-resolution scalable vectors",
+    "outline": "Hand-inked contours",
+    "shading": "Warm sunlight and shaped, colourful shadows",
+    "references": []
+  }
+]

@@ -15,6 +15,8 @@ import {
 } from "./data";
 import { Icon } from "./Icon";
 import { ArtImageViewport } from "./ArtImageViewport";
+import {ArtworkLibrary,type SheetClip} from "./ArtworkLibrary";
+import {WorkspaceInspector} from "./WorkspaceInspector";
 import { ArtBatch } from "./ArtBatch";
 import { AssetGenerationProgress, AssetReferences, mergeReferences } from "./ArtGeneration";
 import { Num } from "./Inspectors";
@@ -24,6 +26,7 @@ import { TaskDisclosure, revealAfterNavigation } from "./TaskDisclosure";
 import "./art-workflow.css";
 
 export const artPurposeLabels = {
+  library: "Library",
   generate: "Create & Revise",
   queue: "Batch Art Queue",
   crop: "Adjust",
@@ -45,10 +48,10 @@ export function artFieldCommands(openCreate:()=>void) {
     ["Generation settings","AI image provider model reasoning effort quality","[data-task-section='Generation settings'] summary"],
   ];
   return fields.map(([label,keywords,selector])=>({id:"art-field-"+label,label,keywords,group:"Art · Create & Revise",run:()=>{
-    openCreate();revealAfterNavigation(()=>document.querySelector<HTMLElement>(".art-workflows "+selector));
+      openCreate();revealAfterNavigation(()=>document.querySelector<HTMLElement>(":is(.art-workflows,.context-inspector-target) "+selector));
   }}));
 }
-const artPurposes: ArtPurpose[] = ["generate", "queue", "crop", "styles", "history"];
+const artPurposes: ArtPurpose[] = ["library","generate", "crop", "history", "styles", "queue"];
 const generatedSource = "generated-source";
 
 function dimensions(size: { width: number; height: number }) {
@@ -113,6 +116,8 @@ export function Art({
   onDraftUsed,
   onPlaceDraft,
   onPlaceAsset,
+  animateSheet,
+  sheetActor,
   placementLabel,
   beforeDelete,
   onDeletion,
@@ -136,6 +141,8 @@ export function Art({
   onDraftUsed?: (id: string) => void;
   onPlaceDraft?: (draft: Version, placement: ArtPlacement, snapshot?: Project) => Promise<void>;
   onPlaceAsset?: (file: string) => void;
+  animateSheet?: (file:string,clip:SheetClip)=>void;
+  sheetActor?: (file:string)=>string|undefined;
   placementLabel?: "Place in scene" | "Place in world";
   beforeDelete?: () => Promise<void>;
   onDeletion?: (project:Project, undoId:string) => void;
@@ -167,7 +174,7 @@ export function Art({
     [version, setVersion] = useState(""),
     [compare, setCompare] = useState(false),
     [against, setComparisonId] = useState("");
-  const [localTab, setLocalTab] = useState<ArtPurpose>("generate"),
+  const [localTab, setLocalTab] = useState<ArtPurpose>("library"),
     [style, setStyle] = useState<Style>(structuredClone(fresh)),
     [ref, setLibraryId] = useState(""),
     [refs, setReferences] = useState<string[]>([]),
@@ -412,6 +419,7 @@ export function Art({
     onBusy(true);
     try {
       const result = await invoke<Version>("generateArt", {
+        projectPath: project.path,
         target,
         artProfile: project.config.artProfile ?? "pixel-art",
         prompt,
@@ -536,8 +544,12 @@ export function Art({
             setVersion(id);
             void load();
           }} notify={notice}/>
-        {tab !== "queue" && <div className="art-layout">
-          <aside className="art-form" aria-label="Art controls">
+        {tab==="library" && <ArtworkLibrary project={project} selected={target}
+          size={assetDimensions?.url===targetURL?assetDimensions:undefined} choose={pickTarget} importFiles={importArtwork}
+          place={onPlaceAsset?()=>onPlaceAsset(target):undefined} adjust={()=>changePurpose("crop")}
+          animate={animateSheet?clip=>animateSheet(target,clip):undefined} actor={sheetActor?.(target)} busy={busy||importing}/>}
+        {tab !== "queue" && tab!=="library" && <div className="art-layout">
+          <WorkspaceInspector scope="art"><aside className="art-form" aria-label="Art controls">
             {!store && !error && <p className="quiet">Loading art tools…</p>}
             {tab === "generate" && <div className="art-entry">
               <div className="inline" role="group" aria-label="Artwork source">
@@ -1028,7 +1040,7 @@ export function Art({
                 {error}
               </p>
             )}
-          </aside>
+          </aside></WorkspaceInspector>
           <section
             className="art-stage"
             aria-label={tab === "styles" ? "Style references" : "Artwork preview"}

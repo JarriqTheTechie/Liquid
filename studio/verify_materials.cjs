@@ -2,18 +2,29 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const {execFileSync} = require('node:child_process');
-const {materialCommand} = require('./desktop/materials.cjs');
-const root = fs.mkdtempSync(path.join(os.tmpdir(),'studio-material-test-'));
-const python = path.resolve(__dirname,'../.venv/Scripts/python.exe');
-const service = async (command, directory, body) => JSON.parse(execFileSync(python,
-  ['-B',path.join(__dirname,'service.py'),command,directory],{input:JSON.stringify(body),encoding:'utf8',
-    env:{...process.env,PYTHONPATH:path.resolve(__dirname,'..')},windowsHide:true,stdio:['pipe','pipe','pipe']}));
+const {launchDesktop} = require('./verification/desktop.cjs');
+const work = fs.mkdtempSync(path.join(os.tmpdir(),'studio-material-test-'));
+const root = path.join(work,'material-game');
+const child=path.join(root,'second-game');
+const profile=path.join(work,'profile');
+const executablePath=path.resolve(process.argv[2]||path.join(__dirname,'../dist/Liquid-Windows-x64/Liquid.exe'));
+let app;
 async function run() {
-  const project = {root};
-  const call = (name,payload={}) => materialCommand(name,project,{projectPath:root,...payload},service,()=>true);
-  fs.mkdirSync(path.join(root,'levels'));
-  fs.writeFileSync(path.join(root,'game.json'),JSON.stringify({levels:[{path:'levels/test.json'}]}));
+  const example=path.join(path.dirname(executablePath),'resources/templates/depot');
+  fs.cpSync(example,root,{recursive:true});
+  fs.cpSync(example,child,{recursive:true});
+  fs.mkdirSync(profile);
+  fs.writeFileSync(path.join(profile,'projects.json'),JSON.stringify([root,child].map(folder=>({path:folder,name:path.basename(folder)}))));
+  const gameFile=path.join(root,'game.json');
+  const config=JSON.parse(fs.readFileSync(gameFile,'utf8'));
+  const room=JSON.parse(fs.readFileSync(path.join(root,config.levels[0].path),'utf8'));
+  config.levels.push({id:'test',name:'Material test',path:'levels/test.json'});
+  fs.writeFileSync(path.join(root,'levels/test.json'),JSON.stringify({...room,id:'test',name:'Material test'}));
+  fs.writeFileSync(gameFile,JSON.stringify(config));
+  app=await launchDesktop({executablePath,args:['--user-data-dir='+profile]});
+  const invoke=(name,payload={})=>app.page.evaluate(([cmd,args])=>window.studio.invoke(cmd,args),[name,payload]);
+  const call=(name,payload={})=>invoke(name,{projectPath:root,...payload});
+  await invoke('openProject',{path:root});
   const file='materials/custom.material.json';
   const body={file,source:'return color;',parameters:[1,1,1,1]};
   const first=await call('materialSave',body);
@@ -61,13 +72,12 @@ async function run() {
   await call('materialUndo',{id:restore.undoId});
   assert.notEqual(get(copy),beforeB);
   await assert.rejects(call('materialIncludeSave',{file:nested,text:'#include "../shaders/utils/color.hlsli"',revision:fail.revision}),/Circular include/);
-  const child=path.join(root,'second-game');
-  fs.mkdirSync(child);fs.writeFileSync(path.join(child,'game.json'),'{}');
-  fs.mkdirSync(path.join(root,'scenes'));
+  fs.mkdirSync(path.join(root,'scenes'),{recursive:true});
   fs.writeFileSync(path.join(root,'scenes/shared.scene.json'),JSON.stringify({material:file}));
   require('./desktop/shared-scenes.cjs').synchronize(root,{scenes:[{id:'owner',project:'.'},{id:'other',project:'second-game'}],shared:[{owner:'owner',file:'scenes/shared.scene.json'}]});
   const shared='materials/catalog-shared/owner/custom.material.json';
-  const atChild=(name,payload)=>materialCommand(name,{root:child},{projectPath:child,...payload},service,()=>true);
+  await invoke('openProject',{path:child});
+  const atChild=(name,payload)=>invoke(name,{projectPath:child,...payload});
   const opened=await atChild('materialLibrary',{file:shared});
   assert.ok(opened.files.includes(shared)&&opened.document.readOnly);
   await assert.rejects(atChild('materialSave',{...body,file:shared}),/owning scene/);
@@ -80,4 +90,7 @@ async function run() {
   assert.equal(fs.readFileSync(path.join(child,shared),'utf8'),immutable);
   console.log('Material authoring, shared sources and nested helpers, source diagnostics, atomic recompiles, undo, redo, read-only catalog previews and private copies passed.');
 }
-run().finally(()=>fs.rmSync(root,{recursive:true,force:true})).catch(error=>{console.error(error);process.exitCode=1;});
+run().finally(async()=>{
+  if(app)await app.close();
+  fs.rmSync(work,{recursive:true,force:true,maxRetries:5});
+}).catch(error=>{console.error(error);process.exitCode=1;});

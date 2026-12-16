@@ -27,7 +27,14 @@
   background: var(--hover);
   border-color: var(--line);
 }
-.wf-home .brandmark, .wf-home .brandmark svg {width:24px; height:24px; border-radius:var(--studio-radius);}
+.wf-home .brandmark { width: 26px; height: 26px; }
+.wf-home .liquid-wordmark { display: none; }
+@media (min-width: 1100px) {
+  .workflow-shell .wf-home { width: 65px; }
+  .wf-home .brandmark { display: none; }
+  .wf-home .liquid-wordmark { display: block; height: 28px; }
+}
+.floating-dock-heading .brandmark { display: inline-block; width: 20px; height: 20px; vertical-align: middle; margin-inline-end: 6px; }
 .workflow-shell .wf-project-name {gap:7px; min-width:0; max-width:clamp(110px,24vw,260px); padding-inline:7px; color:var(--ink);}
 .workflow-shell .wf-project-name::before {
   content:""; width:6px; height:6px; border-radius:50%; flex:none;

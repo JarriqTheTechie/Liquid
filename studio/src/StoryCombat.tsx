@@ -12,6 +12,7 @@ import { Num } from "./Num";
 import { ChoiceField, FlagField, type FlagChoices } from "./StoryChoices";
 import { revealAfterNavigation, TaskDisclosure } from "./TaskDisclosure";
 import { PurposeTabs } from "./WorkflowShell";
+import {WorkspaceInspector} from "./WorkspaceInspector";
 import type { Story } from "./storyData";
 import type { RuleDocument } from "./ruleData";
 import {RemoveStoryRecord, ruleUses, sequenceUses} from "./StoryRemoval";
@@ -479,7 +480,8 @@ function CombatComboGraph({
 type EditMoveArt = (room: string, index: number, clip: string, origin: CombatMoveOrigin, pose?: number) => void;
 type TrainMove = (origin: CombatMoveOrigin) => void;
 
-function Fighters({combat,documents,activeRoom,rigs,project,edit,disabled,grounded,editArt,trainMove,importSound,openEncounter,fighterRequest}:{
+function Fighters({combat,documents,activeRoom,rigs,project,edit,disabled,grounded,editArt,trainMove,importSound,openEncounter,fighterRequest,active}:{
+  active:boolean;
   combat:Combat; documents:Record<string,Level>; activeRoom:string; rigs:Record<string,Rig>; project:Project;
   edit:CombatEdit; disabled:boolean; grounded:boolean; editArt?:EditMoveArt; trainMove?:TrainMove;
   importSound?:()=>Promise<string | undefined>;
@@ -577,7 +579,7 @@ function Fighters({combat,documents,activeRoom,rigs,project,edit,disabled,ground
     {fighter&&<CombatComboGraph key={id} fighterId={id} fighter={fighter} selectedMove={moveId} grounded={grounded} onSelectMove={setSelectedMove}/>}
     {fighter&&<div className="story-columns combat-columns">
       <div className="story-stack">
-        <section className="story-card">
+        <WorkspaceInspector scope={active?"combat":""}><section className="story-card">
           <h3>Fighter profile</h3>
           <label className="field">Fighter name<input value={fighter.name} maxLength={64}
             onChange={event=>editFighter(draft=>{draft.name=event.target.value;})}/></label>
@@ -600,7 +602,7 @@ function Fighters({combat,documents,activeRoom,rigs,project,edit,disabled,ground
             <Num label="Starting meter" value={fighter.startingMeter??0} min={0} max={fighter.meter??100}
               change={startingMeter=>editFighter(draft=>{draft.startingMeter=startingMeter;})}/>
           </div>}
-        </section>
+        </section></WorkspaceInspector>
         <section className="story-card">
           <h3>Move bindings</h3>
           <div className="story-stack">
@@ -897,7 +899,7 @@ export function StoryCombat({story,documents,activeRoom,flags,rigs,project,chang
     <h2>Combat</h2>
     <PurposeTabs label="Combat editors" items={sections} value={section} onChange={setSection}/>
     <div className="combat-editor" hidden={section!=="Fighters"}>
-      <Fighters combat={combat} documents={documents} activeRoom={activeRoom} rigs={rigs} project={project}
+      <Fighters active={section==="Fighters"} combat={combat} documents={documents} activeRoom={activeRoom} rigs={rigs} project={project}
         edit={edit} disabled={disabled} grounded={grounded} editArt={editArt} trainMove={trainMove} importSound={importSound}
         openEncounter={id=>{setSection("Encounters");setSelectedEncounter({id,nonce:Date.now()});}} fighterRequest={fighterRequest}/>
     </div>

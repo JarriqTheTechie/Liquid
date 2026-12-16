@@ -45,7 +45,7 @@ export function VectorLayers({project,target,preview,refresh}:{project:Project;t
       if(!active)return;
       let source=result.source;
       try{
-        const recovered=JSON.parse(sessionStorage.getItem(key)??"null");
+        const recovered=JSON.parse(sessionStorage.getItem(key)??localStorage.getItem(key)??"null");
         if(recovered?.revision===result.revision && typeof recovered.source==="string")source=recovered.source;
       }catch{/* Draft storage is optional. */}
       setBase(result);setHistory({...empty,current:source});setError("");
@@ -57,7 +57,7 @@ export function VectorLayers({project,target,preview,refresh}:{project:Project;t
     preview("data:image/svg+xml;charset=utf-8,"+encodeURIComponent(new XMLSerializer().serializeToString(tree)));
     try{
       if(modified)sessionStorage.setItem(key,JSON.stringify({revision:base.revision,source:history.current}));
-      else sessionStorage.removeItem(key);
+      else {sessionStorage.removeItem(key);localStorage.removeItem(key);}
     }catch{/* The editor still works when browser storage is full. */}
   },[base,history.current,modified,key,preview,tree]);
   function edit(attr:string,value:string){

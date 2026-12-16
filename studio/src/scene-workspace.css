@@ -46,6 +46,10 @@
   background-position:0 0, 0 0, -0.5px -0.5px;
 }
 .viewport-object-menu { position:fixed; inset:auto; margin:0; padding:4px; border:1px solid var(--outline); border-radius:var(--studio-overlay-radius); background:var(--panel); color:inherit; box-shadow:0 12px 32px var(--shadow); }
+.room-starting-guide { display:none; position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); z-index:2; pointer-events:none;
+  box-sizing:border-box; border:1px solid white; box-shadow:0 0 0 100vmax rgb(0 0 0 / 48%), inset 0 0 0 1px rgb(0 0 0 / 65%); }
+.map-pane:has(.room-set-starting-view:is(:hover,:focus-visible)) .room-starting-guide { display:block; }
+.room-starting-guide span { position:absolute; top:5px; left:5px; background:#151a20; color:white; border-radius:3px; padding:3px 6px; font-size:11px; }
 .viewport-object-menu button { display:flex; align-items:center; gap:8px; padding:6px 10px; }
 .viewport-object-menu button[hidden] { display:none; }
 .scene-rename-dialog {margin:auto; color:var(--ink); max-width:calc(100vw - 32px);}

@@ -189,7 +189,8 @@ class Sideview:
                               camera_view_height=self.project.camera_view_height if authored_follow is not None else 360.,
                               camera_follow=self.project.camera_follow if authored_follow is not None else 9.,
                               camera_follow_enabled=authored_follow is not False,
-                              camera_bounds_enabled=self.project.camera_bounds_enabled is not False)
+                              camera_bounds_enabled=self.project.camera_bounds_enabled is not False,
+                              at_spawn=arrival is None)
         self._prompt_row = PromptRow(scene, engine.ScreenLayout(anchor=engine.Anchor.BOTTOM_LEFT,
             inset_x=12, inset_y=8, height=9, reference_height=300, tint=Color(1., .9, .73), fit=(.93, .03)))
         self.prompt = self._prompt_row.label
@@ -455,6 +456,7 @@ class Sideview:
         pose = engine.Transform2D(position=start)
         self.crossing = PathCrossing(row["id"], path, ActorMotion(pose, start, end, row.get("seconds", .35)))
         assert self.view is not None
+        self.view.end_starting_view()
         self.view.player = pose
         self.rules.emit("interaction.accepted", row["id"], actor="player")
         self._prompt_row.text("")
@@ -512,6 +514,8 @@ class Sideview:
             else:
                 raise ValueError(f"Cannot move sequence target {action['target']!r}.")
             destination = Vec2(action["x"], action["y"])
+            if transform is self.player.transform and self.view is not None:
+                self.view.end_starting_view()
             duration = action.get("seconds", 0.)
             if duration > 0:
                 self.actor_motion = ActorMotion(transform, transform.position, destination, duration)
@@ -693,6 +697,8 @@ class Sideview:
                              jump_held=self.can_jump and controls.action_held("jump"),
                              sprint=controls.action_held("sprint") and self.rules.allow_sprint(seconds),
                              dodge_pressed=controls.action_pressed("dodge"))
+        if horizontal or self.controller.jumped or self.controller.dodge_direction is not None:
+            self.view.end_starting_view()
         old_path = None
         if self.controller.position.y > self.room.height + 72:
             old_path = self.active_path

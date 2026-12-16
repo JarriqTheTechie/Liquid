@@ -1,4 +1,4 @@
-"""Launch Indigo Quay in the Liquidation Pending engine."""
+"""Launch Indigo Quay in the Liquid engine."""
 import argparse
 import os
 from .game import IndigoQuay

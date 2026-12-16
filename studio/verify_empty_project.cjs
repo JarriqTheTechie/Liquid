@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const {parseArgs} = require('node:util');
-const {_electron} = require('playwright-core');
+const {launchDesktop, developmentExecutable} = require('./verification/desktop.cjs');
 const {tab} = require('./verify_navigation.cjs');
 const {values} = parseArgs({options:{dev:{type:'boolean'},exe:{type:'string'}}});
 const button = (scope, name) => scope.getByRole('button', {name,exact:true});
@@ -16,8 +16,9 @@ async function verifyEmptyProject(page, work, family) {
   await field(form, 'Project name').waitFor();
   assert.equal(await form.getByRole('combobox', {name:/starter|start with|fighter rules/i}).count(), 0);
   assert.equal(await field(form, 'Starter and art style').count(), 0);
-  assert.doesNotMatch(await form.innerText(), /depot|build kit|playable example|starter|fighter rules/i);
-  const movement = field(form, 'Player movement');
+  assert.doesNotMatch(await form.innerText(), /depot|build kit|playable example|fighter rules/i);
+  assert(await form.getByRole('combobox', {name:/^Camera framing/}).isVisible());
+  const movement = form.getByRole('combobox', {name:/^Player movement/});
   assert.equal(await movement.inputValue(), '');
   await movement.selectOption(family);
   const name = 'Empty ' + family;
@@ -69,20 +70,19 @@ async function verify() {
   const work = fs.mkdtempSync(path.join(os.tmpdir(), 'studio-empty-project-'));
   const profile = path.join(work, 'profile');
   const env = {...process.env, STUDIO_CODEX: path.join(profile, 'offline.exe')};
-  delete env.ELECTRON_RUN_AS_NODE;
-  const standard = path.join(__dirname, '../dist/Liquidation-Studio-Windows-x64/Liquidation Studio.exe');
-  const executablePath = values.dev ? require('electron') : path.resolve(values.exe ?? standard);
+
+  const standard = path.join(__dirname, '../dist/Liquid-Windows-x64/Liquid.exe');
+  const executablePath = values.dev ? developmentExecutable() : path.resolve(values.exe ?? standard);
   const args = ['--user-data-dir=' + profile];
-  if (values.dev) args.push(__dirname);
   let app;
   try {
-    app = await _electron.launch({executablePath, args, env, timeout: 45000});
+    app = await launchDesktop({executablePath, args, env, timeout: 45000});
     const page = await app.firstWindow();
     page.setDefaultTimeout(15000);
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    await app.evaluate(({dialog}, parent) => {
-      dialog.showOpenDialog = async () => ({canceled: false, filePaths: [parent]});
+    await app.configure(async ({files, window}, parent) => {
+      files.open = async () => ({canceled: false, filePaths: [parent]});
     }, work);
     await tab(page, 'New').click();
     for (const family of ['platformer', 'topdown']) await verifyEmptyProject(page, work, family);
@@ -93,8 +93,7 @@ async function verify() {
     const startingMode = field(dialog, 'Start with');
     assert.equal(await startingMode.getByRole('option', {name:/empty 2d/i}).count(), 0);
     await startingMode.selectOption('example');
-    await field(dialog, 'Starter and art style').press('Enter');
-    assert.equal(await field(dialog, 'Starter').inputValue(), 'depot');
+    assert.equal(await field(dialog,'Starter').inputValue(), 'depot');
     const name = 'Named starter smoke';
     await field(dialog, 'Project name').fill(name);
     await button(dialog, 'Choose folder').click();

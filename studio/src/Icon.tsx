@@ -63,12 +63,12 @@ export function Icon({ name, size = 16 }: { name: string; size?: number }) {
   );
 }
 export function Mark() {
-  return (
-    <span className="brandmark" aria-hidden="true">
-      <svg viewBox="0 0 32 32" fill="none">
-        <path fill="currentColor" d="M7 7h7v11h11v7H7z" />
-        <path fill="var(--teal)" d="M17 7h8v8h-8z" />
-      </svg>
-    </span>
-  );
+  return <img className="brandmark" src="./brand/liquid.png" alt="" draggable={false}/>;
+}
+
+export function Wordmark() {
+  return <span className="liquid-wordmark" role="img" aria-label="Liquid">
+    <img className="on-light" src="./brand/liquid-on-light.webp" alt="" draggable={false}/>
+    <img className="on-dark" src="./brand/liquid-on-dark.webp" alt="" draggable={false}/>
+  </span>;
 }

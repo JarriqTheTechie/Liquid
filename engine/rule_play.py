@@ -22,7 +22,7 @@ from .interaction_mechanics import RoomProps
 from .mechanic_bindings import ACTIONS, RULE_INPUT_ALIASES, MechanicBindings, button_label
 from .object_mechanics import RoomObjects
 from .puzzle_mechanics import RoomPuzzles
-from .persistence import SaveSlots
+from .persistence import SaveSlots, game_save_directory
 from .rendering2d import HudLabel2D
 from .rule_debug import RuleDebugger
 from .rule_menu import RulePauseMenu
@@ -179,9 +179,11 @@ class StarterRulePlay:
         self._loaded = False
         if self.document.get("persistence") == "checkpoint":
             identity = str(config.get("saveId") or self.root)
-            location = save_directory or Path(os.environ.get("STUDIO_RULE_SAVE_DIR") or
-                (Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "Liquidation Games" / "saves"))
-            self.slots = SaveSlots(location / sha256(identity.encode()).hexdigest()[:20], schema_version=1)
+            key = sha256(identity.encode()).hexdigest()[:20]
+            override = save_directory or os.environ.get("STUDIO_RULE_SAVE_DIR")
+            directory = Path(override) / key if override else game_save_directory(
+                Path(os.environ.get("LOCALAPPDATA") or Path.home()), key)
+            self.slots = SaveSlots(directory, schema_version=1)
             if resume:
                 self._read_checkpoint()
 

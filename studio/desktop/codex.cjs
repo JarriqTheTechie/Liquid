@@ -71,7 +71,7 @@ class CodexClient {
       } else this.job?.event(m);
     });
     this.initializing = this.call('initialize', {
-      clientInfo: { name: 'liquidation_studio', title: 'Liquidation Studio', version: require('../package.json').version },
+      clientInfo: { name: 'liquid_editor', title: 'Liquid', version: require('../package.json').version },
       capabilities: { experimentalApi: true },
     })
       .then(() => this.notify('initialized', {}))

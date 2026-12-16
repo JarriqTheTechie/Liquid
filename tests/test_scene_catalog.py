@@ -6,11 +6,20 @@ import unittest
 from unittest.mock import patch
 
 from engine.project import project_manifest
+from engine.persistence import game_save_directory
 from engine.scene_catalog import CatalogGame, launch
 from engine.world2d import Vec2
 
 
 class CatalogTravelTests(unittest.TestCase):
+    def test_existing_checkpoint_folder_survives_rename(self):
+        with TemporaryDirectory() as folder:
+            base = Path(folder)
+            previous = base / "Liquidation Games/saves/returning"
+            previous.mkdir(parents=True)
+            self.assertEqual(game_save_directory(base, "returning"), previous)
+            self.assertEqual(game_save_directory(base, "new"), base / "Liquid Games/saves/new")
+
     def test_world_room_arena_return_with_same_inventory(self):
         fixtures = Path(__file__).resolve().parents[1] / "engine/example"
         with TemporaryDirectory() as tmp:
@@ -103,7 +112,7 @@ class CatalogTravelTests(unittest.TestCase):
             self.assertNotEqual(starts[0], Vec2(134, 91))
             self.assertEqual(starts[1], Vec2(134, 91))
             self.assertEqual(
-                len(list((Path(tmp) / "Liquidation Games/saves").glob("*/catalog/slot-catalog.json"))), 1
+                len(list((Path(tmp) / "Liquid Games/saves").glob("*/catalog/slot-catalog.json"))), 1
             )
 
     def test_region_portal_checks_source_room_and_preserves_custom_factory(self):
